@@ -301,7 +301,7 @@ def _filtered_employees():
         q = q.filter(Employee.is_active.is_(True))
     if a.get("q"):
         like = f"%{a['q']}%"
-        q = q.filter(or_(Employee.name_ko.like(like), Employee.name_en.like(like), Employee.emp_no.like(like)))
+        q = q.filter(or_(Employee.name_ko.ilike(like), Employee.name_en.ilike(like), Employee.emp_no.ilike(like)))
     if a.get("client") == "none":
         q = q.filter(Employee.client_id.is_(None))
     elif a.get("client", "").isdigit():
@@ -671,7 +671,7 @@ def _filtered_logs():
     if a.get("source"):
         q = q.filter(ActivityLog.source == a["source"])
     if a.get("q"):
-        q = q.filter(ActivityLog.description.like(f"%{a['q']}%"))
+        q = q.filter(ActivityLog.description.ilike(f"%{a['q']}%"))
     return q.order_by(ActivityLog.created_at.desc())
 
 

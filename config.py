@@ -17,11 +17,20 @@ def _bool(name, default=False):
     return os.getenv(name, str(default)).lower() in ("1", "true", "yes", "on")
 
 
+def _database_url():
+    """DATABASE_URL 이 있으면 그 DB(예: Supabase Postgres), 없으면 instance/app.db (SQLite)"""
+    url = os.getenv("DATABASE_URL", "").strip()
+    if not url:
+        return "sqlite:///" + (INSTANCE_DIR / "app.db").as_posix()
+    for prefix in ("postgres://", "postgresql://"):
+        if url.startswith(prefix):  # 드라이버를 psycopg2 로 고정 (SQLAlchemy 버전에 따라 기본값이 다름)
+            url = "postgresql+psycopg2://" + url[len(prefix):]
+    return url
+
+
 class Config:
     SECRET_KEY = os.getenv("SECRET_KEY", "dev-secret-change-me")
-    SQLALCHEMY_DATABASE_URI = os.getenv(
-        "DATABASE_URL", "sqlite:///" + (INSTANCE_DIR / "app.db").as_posix()
-    )
+    SQLALCHEMY_DATABASE_URI = _database_url()
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     UPLOAD_FOLDER = str(UPLOAD_DIR)
     MAX_CONTENT_LENGTH = 10 * 1024 * 1024  # 10MB

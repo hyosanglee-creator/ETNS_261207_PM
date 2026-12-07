@@ -17,6 +17,10 @@ from .extensions import csrf, db, login_manager
 
 @event.listens_for(Engine, "connect")
 def _sqlite_pragmas(dbapi_conn, _):
+    import sqlite3
+
+    if not isinstance(dbapi_conn, sqlite3.Connection):  # Postgres 등에서는 실행하지 않는다
+        return
     try:
         cur = dbapi_conn.cursor()
         cur.execute("PRAGMA journal_mode=WAL")
@@ -43,7 +47,13 @@ FTS_SQL = [
 ]
 
 
+def is_sqlite():
+    return db.engine.dialect.name == "sqlite"
+
+
 def setup_fts(app):
+    if not is_sqlite():  # Postgres: 전문 검색은 LIKE 로 대체
+        return
     try:
         for sql in FTS_SQL:
             db.session.execute(text(sql))
@@ -61,7 +71,16 @@ def create_app(config_class=DevelopmentConfig):
         static_folder=str(BASE_DIR / "static"),
     )
     app.config.from_object(config_class)
-    app.config.setdefault("SQLALCHEMY_ENGINE_OPTIONS", {"connect_args": {"timeout": 15, "check_same_thread": False}})
+    if app.config["SQLALCHEMY_DATABASE_URI"].startswith("sqlite"):
+        app.config.setdefault("SQLALCHEMY_ENGINE_OPTIONS", {"connect_args": {"timeout": 15, "check_same_thread": False}})
+    else:
+        # 서버리스(Vercel) + Supabase 풀러: 연결을 오래 붙잡지 않는다
+        from sqlalchemy.pool import NullPool
+
+        app.config.setdefault("SQLALCHEMY_ENGINE_OPTIONS", {
+            "poolclass": NullPool, "pool_pre_ping": True,
+            "connect_args": {"connect_timeout": 10, "application_name": "etns-web"},
+        })
     Path(app.instance_path).mkdir(parents=True, exist_ok=True)
     Path(app.config["UPLOAD_FOLDER"]).mkdir(parents=True, exist_ok=True)
 
@@ -221,13 +240,19 @@ def _ensure_columns():
     wanted = {"checklist_items": [("priority", "VARCHAR(10)")], "laws": [("keywords", "JSON")],
               "employees": [("client_id", "INTEGER REFERENCES clients(id)"), ("chat_type", "VARCHAR(20)"),
                             ("chat_id", "VARCHAR(200)")],
-              "client_notes": [("cost", "INTEGER"), ("cost_paid", "BOOLEAN NOT NULL DEFAULT 0")]}
+              "client_notes": [("cost", "INTEGER"), ("cost_paid", "BOOLEAN NOT NULL DEFAULT {false}")]}
+    from sqlalchemy import inspect as sa_inspect
+
+    false = "0" if is_sqlite() else "false"
     with db.engine.begin() as conn:
+        insp = sa_inspect(conn)
         for table, cols in wanted.items():
-            have = {r[1] for r in conn.execute(text(f"PRAGMA table_info({table})"))}
+            if not insp.has_table(table):
+                continue
+            have = {c["name"] for c in insp.get_columns(table)}
             for name, typ in cols:
-                if have and name not in have:
-                    conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {typ}"))
+                if name not in have:
+                    conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {typ.format(false=false)}"))
 
 
 def _register_errors(app):
@@ -247,12 +272,14 @@ def _register_cli(app):
         from .seed import seed_if_empty
 
         with db.engine.begin() as conn:
-            conn.execute(text("PRAGMA foreign_keys=OFF"))
-            conn.execute(text("DROP TABLE IF EXISTS cases_fts"))
-            for name in ("cases_ai", "cases_ad", "cases_au"):
-                conn.execute(text(f"DROP TRIGGER IF EXISTS {name}"))
+            if is_sqlite():
+                conn.execute(text("PRAGMA foreign_keys=OFF"))
+                conn.execute(text("DROP TABLE IF EXISTS cases_fts"))
+                for name in ("cases_ai", "cases_ad", "cases_au"):
+                    conn.execute(text(f"DROP TRIGGER IF EXISTS {name}"))
             db.metadata.drop_all(bind=conn)
-            conn.execute(text("PRAGMA foreign_keys=ON"))
+            if is_sqlite():
+                conn.execute(text("PRAGMA foreign_keys=ON"))
         mock = Path(app.instance_path) / "esrm_mock.json"
         if mock.exists():
             mock.unlink()

@@ -86,6 +86,15 @@ run.py             실행 진입점
 
 `.env.example`을 `.env`로 복사해 값을 넣습니다. 비워 두면 기본값으로 동작합니다.
 
+### 데이터베이스 (Supabase)
+
+배포된 웹사이트(Vercel)는 Supabase Postgres 프로젝트 `261207_ETNS_DB`(조직 ETNS, 서울 리전)에 데이터를 저장합니다.
+
+- Vercel 운영 환경 변수 `DATABASE_URL`에 Supabase 트랜잭션 풀러 주소(포트 6543)가 들어 있습니다. Vercel 함수는 `vercel.json`에서 서울(icn1)로 지정했습니다.
+- 접속 정보는 앱 폴더의 `.env.supabase`에 있습니다 (git·Vercel 업로드에서 제외). 이 파일을 잃어버리면 Supabase 대시보드 → Project Settings → Database에서 비밀번호를 다시 설정하세요.
+- 로컬에서 실행할 때는 `DATABASE_URL`이 없으므로 기존처럼 `instance/app.db`(SQLite)를 씁니다. 로컬에서 Supabase에 붙으려면 `DATABASE_URL`을 `.env`에 넣으면 됩니다.
+- 업로드한 문서·계약서 파일은 아직 Vercel 임시 폴더(`/tmp`)에 저장되므로 서버가 다시 시작되면 사라집니다.
+
 ### ESRM 실제 연동
 
 지금은 가짜 응답(Mock)으로 동작합니다. 실제 ESRM으로 바꾸려면:

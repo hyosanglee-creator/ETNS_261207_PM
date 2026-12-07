@@ -210,7 +210,7 @@ def _tokens(q):
 def fts_case_ids(q):
     """SQLite FTS5 전문 검색. 사용할 수 없으면 None 을 돌려 LIKE 검색으로 대체."""
     toks = _tokens(q)
-    if not toks:
+    if not toks or db.engine.dialect.name != "sqlite":
         return None
     match = " OR ".join('"' + t.replace('"', "") + '"*' for t in toks)
     try:
@@ -262,8 +262,8 @@ def search_cases(q=None, situation_type=None, visa=None, nationality=None, outco
         ids = fts_case_ids(q)
         if ids is None:
             like = f"%{q}%"
-            query = query.filter(or_(Case.title.like(like), Case.description.like(like),
-                                     Case.response.like(like), Case.result.like(like)))
+            query = query.filter(or_(Case.title.ilike(like), Case.description.ilike(like),
+                                     Case.response.ilike(like), Case.result.ilike(like)))
         else:
             query = query.filter(Case.id.in_(ids or [-1]))
     results = []

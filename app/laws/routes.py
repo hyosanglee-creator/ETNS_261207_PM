@@ -30,7 +30,7 @@ def laws():
     a = request.args
     if a.get("q"):
         like = f"%{a['q']}%"
-        q = q.filter(db.or_(Law.name.like(like), Law.summary.like(like), Law.article.like(like)))
+        q = q.filter(db.or_(Law.name.ilike(like), Law.summary.ilike(like), Law.article.ilike(like)))
     if a.get("name"):
         q = q.filter(Law.name == a["name"])
     rows = q.all()

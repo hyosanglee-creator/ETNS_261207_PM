@@ -11,3 +11,6 @@ instance/logs
 instance/imports
 uploads
 tests
+.env.supabase
+.env.local
+supabase
