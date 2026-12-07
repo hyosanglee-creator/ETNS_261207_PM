@@ -45,12 +45,6 @@
   </div>
 </form>
 
-<div class="row g-2 mb-3">
-  <div class="col-6 col-md-3"><div class="mini-stat"><div class="lbl">법령·규제</div><div class="num">{{ stats.total }}</div></div></div>
-  <div class="col-6 col-md-3"><div class="mini-stat"><div class="lbl">최근 6개월 개정</div><div class="num text-warning">{{ stats.recent }}</div></div></div>
-  <div class="col-6 col-md-3"><div class="mini-stat"><div class="lbl">새 알림 (미확인)</div><div class="num text-danger">{{ stats.new }}</div></div></div>
-  <div class="col-6 col-md-3"><a class="mini-stat d-block" href="{{ url_for('laws.review') }}"><div class="lbl">검토 필요 업무 <i class="bi bi-chevron-right"></i></div><div class="num text-danger">{{ stats.review }}</div></a></div>
-</div>
 
 <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
   <div class="btn-group view-switch" role="group">
@@ -59,16 +53,18 @@
     {% set _ = base_args.update({'view': 'keyword'}) %}
     <a href="{{ url_for('laws.laws', **base_args) }}" class="btn {{ 'btn-dark' if view == 'keyword' else 'btn-outline-dark' }}"><i class="bi bi-tags"></i> 키워드별</a>
   </div>
+  <span class="small text-muted ms-2">{{ stats.total }}건 · 최근 6개월 개정 {{ stats.recent }}건{% if stats.new %} · <b class="text-danger">새 알림 {{ stats.new }}</b>{% endif %}{% if stats.review %} · <a href="{{ url_for('laws.review') }}" class="text-danger">검토 필요 {{ stats.review }}</a>{% endif %}</span>
   <form method="post" action="{{ url_for('laws.collect') }}" class="ms-auto"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-sm btn-outline-secondary"><i class="bi bi-cloud-download"></i> 법령정보센터에서 개정 확인</button></form>
 </div>
 
 {% set ka = a.to_dict() %}{% set _ = ka.pop('kw', None) %}
-<div class="kw-cloud mb-3">
+<div class="kw-cloud mb-3" id="kwCloud">
   <a href="{{ url_for('laws.laws', **ka) }}" class="kw-chip {{ 'on' if not kw }}">전체</a>
   {% for k, items in all_keywords %}
     {% set _ = ka.update({'kw': k}) %}
-    <a href="{{ url_for('laws.laws', **ka) }}" class="kw-chip {{ 'on' if kw == k }}">#{{ k }} <span class="cnt">{{ items|length }}</span></a>
+    <a href="{{ url_for('laws.laws', **ka) }}" class="kw-chip {{ 'on' if kw == k }} {{ 'kw-extra' if loop.index > 10 and kw != k }}">#{{ k }} <span class="cnt">{{ items|length }}</span></a>
   {% endfor %}
+  {% if all_keywords|length > 10 %}<button type="button" class="kw-chip kw-more" onclick="document.getElementById('kwCloud').classList.toggle('show-all');this.textContent=this.textContent.includes('+')?'접기':'+{{ all_keywords|length - 10 }}개 더'">+{{ all_keywords|length - 10 }}개 더</button>{% endif %}
 </div>
 
 {% if not laws %}

@@ -119,9 +119,82 @@ def dashboard():
         "overdue": sum(v["overdue"] for v in summaries.values()),
         "visa": sum(1 for e in emps if e.visa_dday is not None and e.visa_dday <= VISA_LEAD_DAYS),
     }
-    ctx = journey_context(db.session.get(Employee, selected), request.args.get("stage", type=int)) if selected else {}
-    return render_template("admin/dashboard.html", groups=groups, summaries=summaries, selected=selected, scope=scope,
-                           mine_count=mine_count, kpi=kpi, j=ctx)
+    view = request.args.get("view") if request.args.get("view") in ("board", "tasks", "people") else (
+        "people" if request.args.get("emp") else "board")
+    flt = request.args.get("f", "")
+    inbox = _task_inbox(emps, flt) if view == "tasks" else None
+    board, pkpi = _people_board(emps, stages, summaries, flt) if view == "board" else (None, None)
+    kpi["open"] = sum(v["open"] for v in summaries.values())
+    all_open = [i for e in emps for i in _open_items(e)]
+    kpi["week"] = sum(1 for i in all_open if i.days_left is not None and 0 <= i.days_left <= 7)
+    kpi["visa_tasks"] = sum(1 for i in all_open if i.is_visa_related)
+    ctx = journey_context(db.session.get(Employee, selected), request.args.get("stage", type=int))         if (selected and view == "people") else {}
+    return render_template("admin/dashboard.html", groups=[g for g in groups if g[1]], summaries=summaries,
+                           selected=selected, scope=scope, mine_count=mine_count, kpi=kpi, j=ctx, view=view,
+                           flt=flt, inbox=inbox, board=board, pkpi=pkpi, stages=stages)
+
+
+def _people_board(emps, stages, summaries, flt=""):
+    """직원별 대시보드: 한 사람당 가로 카드(이름 + 생애주기 단계 막대)"""
+    rows = []
+    for e in emps:
+        sm = summaries[e.id]
+        week = sum(1 for i in _open_items(e) if i.days_left is not None and 0 <= i.days_left <= 7)
+        visa_soon = e.visa_dday is not None and e.visa_dday <= VISA_LEAD_DAYS
+        rows.append({"emp": e, "sm": sm, "week": week, "visa_soon": visa_soon,
+                     "stats": {s.id: stage_progress(e, s.id) for s in stages}})
+    pkpi = {
+        "all": len(rows),
+        "urgent": sum(1 for r in rows if r["sm"]["urgent"]),
+        "overdue": sum(1 for r in rows if r["sm"]["overdue"]),
+        "week": sum(1 for r in rows if r["week"]),
+        "visa": sum(1 for r in rows if r["visa_soon"]),
+    }
+    if flt == "urgent":
+        rows = [r for r in rows if r["sm"]["urgent"]]
+    elif flt == "overdue":
+        rows = [r for r in rows if r["sm"]["overdue"]]
+    elif flt == "week":
+        rows = [r for r in rows if r["week"]]
+    elif flt == "visa":
+        rows = [r for r in rows if r["visa_soon"]]
+    rows.sort(key=lambda r: (-r["sm"]["overdue"], -r["sm"]["urgent"],
+                             r["emp"].visa_dday if r["emp"].visa_dday is not None else 9999, r["emp"].name_ko))
+    return rows, pkpi
+
+
+def _task_inbox(emps, flt=""):
+    """할 일 모아보기: 담당 직원들의 미완료 업무를 긴급도 묶음으로"""
+    from ..services import match_changes, recent_changes
+
+    items = [i for e in emps for i in _open_items(e)]
+    if flt == "urgent":
+        items = [i for i in items if i.priority_level == "urgent"]
+    elif flt == "overdue":
+        items = [i for i in items if i.display_status == "overdue"]
+    elif flt == "visa":
+        items = [i for i in items if i.is_visa_related]
+    elif flt == "week":
+        items = [i for i in items if i.days_left is not None and 0 <= i.days_left <= 7]
+    items = _sort_items(items)
+    changes = recent_changes(current_user.id)
+    item_changes = {i.id: match_changes(i, changes) for i in items}
+    used = {m["key"] for ms in item_changes.values() for m in ms}
+    buckets = [("overdue", "기한 지남", []), ("urgent", "긴급 · 3일 이내", []), ("week", "이번 주 (7일 이내)", []),
+               ("later", "이후", [])]
+    idx = {k: b for k, _, b in buckets}
+    for i in items:
+        d = i.days_left
+        if d is not None and d < 0:
+            idx["overdue"].append(i)
+        elif i.priority_level == "urgent":
+            idx["urgent"].append(i)
+        elif d is not None and d <= 7:
+            idx["week"].append(i)
+        else:
+            idx["later"].append(i)
+    return {"buckets": buckets, "total": len(items), "item_changes": item_changes,
+            "changes_map": {c["key"]: c for c in changes if c["key"] in used}}
 
 
 @bp.route("/dashboard/employee/<int:emp_id>")
@@ -665,3 +738,101 @@ def notifications_read():
         return jsonify({"ok": True, "count": len(ids)})
     flash("알림을 모두 읽음으로 표시했습니다.", "success")
     return redirect(request.referrer or url_for("admin.notifications"))
+
+
+# ================================================================ 오른쪽 아래 떠 있는 패널: 변경·필요 서류 / 메모
+@bp.route("/panel/docs")
+@admin_required
+def panel_docs():
+    """변경된 서류·절차(최근 6개월 법령 개정 → 영향 업무·서류, 새/수정 사례) + 곧 필요한 서류"""
+    from ..services import recent_changes
+
+    emp_id = request.args.get("emp", type=int)
+    emp = db.session.get(Employee, emp_id) if emp_id else None
+    law_changes, case_changes = [], []
+    for ch in recent_changes(current_user.id):
+        if ch["type"] == "law":
+            tpls = ChecklistTemplate.query.filter_by(law_id=ch["id"], is_active=True).all()
+            open_items = ChecklistItem.query.join(Employee).filter(
+                ChecklistItem.law_id == ch["id"], ChecklistItem.status != "done", Employee.is_active.is_(True)).all()
+            if emp:
+                open_items = [i for i in open_items if i.employee_id == emp.id]
+            docs = []
+            for t in tpls:
+                for d in t.required_docs or []:
+                    if d not in docs:
+                        docs.append(d)
+            pbs = Playbook.query.filter(Playbook.laws.any(Law.id == ch["id"])).all()
+            law_changes.append({**ch, "templates": tpls, "docs": docs, "open_items": open_items, "playbooks": pbs,
+                                "needs_review": any(t.needs_review for t in tpls) or any(p.needs_review for p in pbs)})
+        else:
+            case_changes.append(ch)
+    # 곧 필요한 서류 (기한 지남 + 21일 이내)
+    if emp:
+        emps = [emp]
+    else:
+        emps = Employee.query.filter_by(is_active=True, manager_id=current_user.id).all() or \
+            Employee.query.filter_by(is_active=True).all()
+    limit = date.today() + timedelta(days=21)
+    needed = [i for e in emps for i in _open_items(e) if i.required_docs and (i.due_date is None or i.due_date <= limit)]
+    needed.sort(key=lambda i: (i.due_date or date.max))
+    return render_template("admin/_docs_panel.html", emp=emp, law_changes=law_changes, case_changes=case_changes,
+                           needed=needed[:40])
+
+
+def _own_memo(mid):
+    from ..models import Memo
+
+    m = db.get_or_404(Memo, mid)
+    if m.user_id != current_user.id:
+        abort(403)
+    return m
+
+
+@bp.route("/api/memos", methods=["GET", "POST"])
+@admin_required
+def api_memos():
+    from ..models import Memo
+
+    if request.method == "POST":
+        data = request.get_json(silent=True) or {}
+        content = (data.get("content") or "").strip()
+        if not content:
+            return jsonify({"ok": False, "error": "내용을 입력하세요."}), 400
+        emp_id = data.get("employee_id") or None
+        if emp_id and not db.session.get(Employee, int(emp_id)):
+            emp_id = None
+        m = Memo(user_id=current_user.id, content=content[:5000], employee_id=emp_id)
+        db.session.add(m)
+        db.session.commit()
+        return jsonify({"ok": True, "memo": m.to_dict()})
+    q = Memo.query.filter_by(user_id=current_user.id)
+    emp_id = request.args.get("emp", type=int)
+    flt = request.args.get("filter")
+    if flt == "emp" and emp_id:
+        q = q.filter_by(employee_id=emp_id)
+    elif flt == "pinned":
+        q = q.filter_by(pinned=True)
+    rows = q.order_by(Memo.done.asc(), Memo.pinned.desc(), Memo.updated_at.desc()).limit(200).all()
+    return jsonify([m.to_dict() for m in rows])
+
+
+@bp.route("/api/memos/<int:mid>", methods=["PATCH", "DELETE"])
+@admin_required
+def api_memo(mid):
+    m = _own_memo(mid)
+    if request.method == "DELETE":
+        db.session.delete(m)
+        db.session.commit()
+        return jsonify({"ok": True})
+    data = request.get_json(silent=True) or {}
+    if "content" in data:
+        content = (data.get("content") or "").strip()
+        if not content:
+            return jsonify({"ok": False, "error": "내용을 입력하세요."}), 400
+        m.content = content[:5000]
+    for k in ("pinned", "done"):
+        if k in data:
+            setattr(m, k, bool(data[k]))
+    db.session.commit()
+    return jsonify({"ok": True, "memo": m.to_dict()})

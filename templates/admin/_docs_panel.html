@@ -1,0 +1,52 @@
+{% from 'macros.html' import dday_badge with context %}
+{% if emp %}<div class="dp-scope"><i class="bi bi-person"></i> <b>{{ emp.name_ko }}</b> 기준으로 보는 중 <a href="#" class="ms-auto dp-all">전체 보기</a></div>{% endif %}
+
+{# ---------- 바뀐 서류·절차 (법령 개정) ---------- #}
+<div class="dp-section">
+  <div class="dp-title"><i class="bi bi-arrow-repeat"></i> 바뀐 서류·절차 <span class="small text-muted fw-normal">최근 6개월 법령 개정</span></div>
+  {% for ch in law_changes %}
+  <div class="dp-card {{ 'is-new' if ch.new }}">
+    <div class="d-flex align-items-center gap-1 flex-wrap">
+      {% if ch.new %}<span class="badge text-bg-danger">NEW</span>{% endif %}
+      <span class="badge text-bg-warning">{{ ch.date }} 개정</span>
+      {% if ch.needs_review %}<span class="badge bg-danger-subtle text-danger-emphasis">절차 검토 필요</span>{% endif %}
+    </div>
+    <a href="{{ ch.url }}" class="dp-law">{{ ch.title }}</a>
+    {% if ch.summary %}<div class="small text-muted">{{ ch.summary }}</div>{% endif %}
+    {% if ch.templates %}
+    <div class="dp-sub">영향 받는 업무</div>
+    <ul class="dp-list">{% for t in ch.templates %}<li>{{ t.title }}{% if t.needs_review %} <span class="text-danger small">· 검토 필요</span>{% endif %}</li>{% endfor %}</ul>
+    {% endif %}
+    {% if ch.docs %}<div class="dp-sub">관련 서류</div><div>{% for d in ch.docs %}<span class="doc-chip">{{ d }}</span>{% endfor %}</div>{% endif %}
+    {% if ch.playbooks %}<div class="dp-sub">관련 대응 절차</div><div class="small">{% for p in ch.playbooks %}<a href="{{ url_for('laws.playbook_form', pb_id=p.id) }}">{{ p.title }}</a>{{ ', ' if not loop.last }}{% endfor %}</div>{% endif %}
+    {% if ch.open_items %}
+    <div class="dp-sub text-danger">지금 진행 중인 해당 업무 {{ ch.open_items|length }}건</div>
+    <ul class="dp-list">{% for i in ch.open_items[:5] %}<li><a href="{{ url_for('admin.dashboard', view='people', emp=i.employee_id) }}">{{ i.employee.name_ko }}</a> · {{ i.title }} {{ dday_badge(i.due_date) }}</li>{% endfor %}</ul>
+    {% endif %}
+  </div>
+  {% else %}<div class="dp-empty">최근 6개월 동안 개정된 법령이 없습니다.</div>{% endfor %}
+</div>
+
+{# ---------- 곧 필요한 서류 ---------- #}
+<div class="dp-section">
+  <div class="dp-title"><i class="bi bi-folder2-open"></i> 곧 필요한 서류 <span class="small text-muted fw-normal">기한 지남 + 21일 이내</span></div>
+  {% for i in needed %}
+  <div class="dp-need">
+    <div class="d-flex align-items-center gap-1">{{ dday_badge(i.due_date) }} <b class="text-truncate">{{ i.title }}</b></div>
+    <div class="small text-muted"><a href="{{ url_for('admin.dashboard', view='people', emp=i.employee_id) }}">{{ i.employee.name_ko }}</a> · {{ i.due_date|d }}</div>
+    <div>{% for d in i.required_docs %}<span class="doc-chip">{{ d }}</span>{% endfor %}</div>
+  </div>
+  {% else %}<div class="dp-empty">곧 필요한 서류가 없습니다.</div>{% endfor %}
+</div>
+
+{# ---------- 새로운·수정된 대처 사례 ---------- #}
+<div class="dp-section">
+  <div class="dp-title"><i class="bi bi-journal-text"></i> 새로운·수정된 대처 사례</div>
+  {% for c in case_changes[:8] %}
+  <a href="{{ c.url }}" class="dp-case {{ 'is-new' if c.new }}">
+    <div class="small"><span class="badge text-bg-success">{{ c.label }}</span> <span class="text-muted">{{ c.date }}</span> {% if c.new %}<span class="badge text-bg-danger">NEW</span>{% endif %}</div>
+    <div class="fw-semibold small">{{ c.title }}</div>
+    <div>{% for k in c.keywords[:4] %}<span class="doc-chip">#{{ k }}</span>{% endfor %}</div>
+  </a>
+  {% else %}<div class="dp-empty">최근 6개월 사례 변경이 없습니다.</div>{% endfor %}
+</div>

@@ -446,3 +446,21 @@ class NotificationRead(db.Model):
     notification_id = db.Column(db.Integer, db.ForeignKey("notifications.id", ondelete="CASCADE"), primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
     read_at = db.Column(db.DateTime, default=datetime.now)
+
+
+class Memo(TimestampMixin, db.Model):
+    """관리자 개인 메모 (직원에 연결 가능)"""
+    __tablename__ = "memos"
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    employee_id = db.Column(db.Integer, db.ForeignKey("employees.id", ondelete="SET NULL"))
+    content = db.Column(db.Text, nullable=False)
+    pinned = db.Column(db.Boolean, default=False, nullable=False)
+    done = db.Column(db.Boolean, default=False, nullable=False)
+
+    employee = db.relationship("Employee")
+
+    def to_dict(self):
+        return {"id": self.id, "content": self.content, "pinned": self.pinned, "done": self.done,
+                "employee_id": self.employee_id, "employee": self.employee.name_ko if self.employee else None,
+                "updated_at": self.updated_at.strftime("%Y-%m-%d %H:%M")}

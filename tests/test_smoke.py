@@ -362,3 +362,34 @@ def test_dashboard_checklist_toggle(app, client):
     assert r.get_json()["ok"]
     html = client.get("/admin/dashboard/employee/2").get_data(as_text=True)
     assert "bi-check-circle-fill" in html
+
+
+def test_inbox_docs_panel_and_memos(app, client):
+    login(client, "admin", "manager1")
+    html = client.get("/admin/dashboard").get_data(as_text=True)
+    assert 'id="pboard"' in html and 'class="pc-stages"' in html  # 기본 화면 = 직원별 대시보드 (가로 카드)
+    assert 'id="inbox"' in client.get("/admin/dashboard?view=tasks").get_data(as_text=True)
+    assert 'id="docsPanel"' in html and 'id="memoPanel"' in html  # 떠 있는 버튼·패널
+    for f in ("urgent", "overdue", "visa", "week"):
+        assert client.get(f"/admin/dashboard?f={f}").status_code == 200
+        assert client.get(f"/admin/dashboard?view=tasks&f={f}").status_code == 200
+    assert 'class="journey' in client.get("/admin/dashboard?view=people&emp=1").get_data(as_text=True)
+    panel = client.get("/admin/panel/docs").get_data(as_text=True)
+    assert "바뀐 서류·절차" in panel and "출입국관리법 제25조" in panel and "통합신청서" in panel
+    assert client.get("/admin/panel/docs?emp=1").status_code == 200
+    # 메모
+    r = client.post("/admin/api/memos", json={"content": "외국인등록증 사본 받기", "employee_id": 1}).get_json()
+    mid = r["memo"]["id"]
+    assert r["memo"]["employee"]
+    assert client.post("/admin/api/memos", json={"content": "  "}).status_code == 400
+    assert client.patch(f"/admin/api/memos/{mid}", json={"pinned": True, "content": "수정된 메모"}).get_json()["memo"]["pinned"]
+    rows = client.get("/admin/api/memos?filter=emp&emp=1").get_json()
+    assert rows and rows[0]["content"] == "수정된 메모"
+    assert client.get("/admin/api/memos?filter=pinned").get_json()
+    client.get("/logout")
+    login(client, "admin", "manager2")
+    assert client.patch(f"/admin/api/memos/{mid}", json={"done": True}).status_code == 403  # 다른 사람 메모 불가
+    assert client.get("/admin/api/memos").get_json() == []
+    client.get("/logout")
+    login(client, "admin", "manager1")
+    assert client.delete(f"/admin/api/memos/{mid}").get_json()["ok"]

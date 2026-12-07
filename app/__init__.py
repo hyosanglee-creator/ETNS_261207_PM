@@ -163,7 +163,7 @@ def _register_template_helpers(app):
 def _notification_context():
     """관리자 상단 종 아이콘·팝업용: 읽지 않은 알림"""
     if not current_user.is_authenticated or current_user.role != "admin":
-        return {}
+        return {"nav_counts": {}}
     from .models import Notification, NotificationRead
 
     read_ids = db.session.query(NotificationRead.notification_id).filter(NotificationRead.user_id == current_user.id)
@@ -171,7 +171,32 @@ def _notification_context():
               .order_by(Notification.created_at.desc()).all())
     recent = Notification.query.order_by(Notification.created_at.desc()).limit(8).all()
     unread_ids = {n.id for n in unread}
-    return {"notif_unread": unread, "notif_recent": recent, "notif_unread_ids": unread_ids}
+    return {"notif_unread": unread, "notif_recent": recent, "notif_unread_ids": unread_ids, "nav_counts": _nav_counts()}
+
+
+def _nav_counts():
+    """사이드바 숫자 배지: 처리할 일이 있는 메뉴만 표시"""
+    from .models import ChecklistItem, ChecklistTemplate, Employee, ESRMSyncLog, Inquiry, Playbook, Situation
+    from .services import recent_changes
+
+    try:
+        mine = Employee.query.filter_by(is_active=True, manager_id=current_user.id)
+        emps = mine.all() or Employee.query.filter_by(is_active=True).all()
+        urgent = 0
+        for e in emps:
+            for i in e.checklist_items:
+                if i.status != "done" and (i.stage_id == e.current_stage_id or i.situation_id) and i.priority_level == "urgent":
+                    urgent += 1
+        return {
+            "urgent": urgent,
+            "situations": Situation.query.filter(Situation.status != "closed").count(),
+            "inquiries": Inquiry.query.filter_by(status="open").count(),
+            "review": ChecklistTemplate.query.filter_by(needs_review=True).count() + Playbook.query.filter_by(needs_review=True).count(),
+            "esrm": ESRMSyncLog.query.filter_by(status="failed", resolved=False).count(),
+            "changes": sum(1 for c in recent_changes(current_user.id) if c["type"] == "law" or c["new"]),
+        }
+    except Exception:  # noqa: BLE001
+        return {}
 
 
 def _ensure_columns():

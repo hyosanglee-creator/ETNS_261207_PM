@@ -1,6 +1,7 @@
 // 대시보드·생애주기: 직원 선택, 단계 전환 보기, 체크리스트 완료 처리, 간트, 관련 변경 보기
 function initJourney(cfg) {
   const box = document.getElementById("journey");
+  const inbox = document.getElementById("inbox");
   let gantt = null;
 
   function changesModal() {
@@ -21,8 +22,9 @@ function initJourney(cfg) {
     return el;
   }
 
-  function openChanges(matches, title) {
-    const data = JSON.parse(box.querySelector(".changes-data")?.textContent || "{}");
+  function openChanges(matches, title, scope) {
+    const src = (scope || box || document).querySelector(".changes-data");
+    const data = JSON.parse(src?.textContent || "{}");
     const el = changesModal();
     el.querySelector(".cm-sub").textContent = title || "";
     const esc = (s) => { const d = document.createElement("div"); d.textContent = s ?? ""; return d.innerHTML; };
@@ -41,21 +43,64 @@ function initJourney(cfg) {
     bootstrap.Modal.getOrCreateInstance(el).show();
   }
 
+  // 완료 처리 + 되돌리기 토스트
+  function undoToast(msg, onUndo) {
+    const area = document.getElementById("toastArea");
+    const el = document.createElement("div");
+    el.className = "toast align-items-center text-bg-dark border-0";
+    el.innerHTML = `<div class="d-flex align-items-center"><div class="toast-body"></div><button type="button" class="btn btn-sm btn-link text-warning fw-bold me-2">되돌리기</button></div>`;
+    el.querySelector(".toast-body").textContent = msg;
+    el.querySelector("button").onclick = () => { onUndo(); bootstrap.Toast.getOrCreateInstance(el).hide(); };
+    area.appendChild(el);
+    new bootstrap.Toast(el, { delay: 6000 }).show();
+  }
+
+  function setupInbox() {
+    if (!inbox) return;
+    inbox.querySelectorAll(".change-pill").forEach((b) => b.addEventListener("click", () => openChanges(JSON.parse(b.dataset.changes), b.dataset.title, inbox)));
+    inbox.querySelectorAll(".todo-check").forEach((b) => b.addEventListener("click", async () => {
+      const row = b.closest(".irow");
+      b.disabled = true;
+      try {
+        const r = await apiFetch(cfg.statusUrl(b.dataset.item), "PATCH", { status: "done" });
+        row.classList.add("leaving");
+        b.innerHTML = '<i class="bi bi-check-circle-fill"></i>';
+        setTimeout(() => {
+          row.style.display = "none";
+          const head = row.previousElementSibling && findHead(row);
+          if (head) { const c = head.querySelector(".cnt"); c.textContent = Math.max(0, Number(c.textContent) - 1); }
+        }, 350);
+        undoToast(`완료: ${row.querySelector(".irow-title").textContent.trim()}`, async () => {
+          await apiFetch(cfg.statusUrl(b.dataset.item), "PATCH", { status: "pending" });
+          window.location.reload();
+        });
+        if (r.stage_complete && r.next_stage) showToast(`이 직원의 현재 단계 업무가 모두 끝났습니다. '${r.next_stage}' 단계로 전환할 수 있습니다.`, "info");
+      } catch (e) { showToast(e.message, "danger"); b.disabled = false; }
+    }));
+  }
+
+  function findHead(row) {
+    let el = row.previousElementSibling;
+    while (el && !el.classList.contains("inbox-head")) el = el.previousElementSibling;
+    return el;
+  }
+
   function setupPanel() {
+    if (!box) return;
     const panel = box.querySelector(".journey");
     if (!panel) return;
     syncPerson(panel);
     const tasks = JSON.parse(panel.querySelector(".gantt-data")?.textContent || "[]");
     const changes = JSON.parse(panel.querySelector(".changes-data")?.textContent || "{}");
     if (gantt) gantt.destroy();
-    gantt = new MiniGantt(panel.querySelector("#miniGantt"), tasks, { changes, onChangeClick: openChanges });
+    gantt = new MiniGantt(panel.querySelector("#miniGantt"), tasks, { changes, onChangeClick: (m, t) => openChanges(m, t, panel) });
     const tabBtn = panel.querySelector("#ganttTabBtn");
     tabBtn?.addEventListener("shown.bs.tab", () => { gantt.render(); localStorage.setItem("journeyTab", "gantt"); });
     panel.querySelector('[data-bs-target="#tabTable"]')?.addEventListener("shown.bs.tab", () => localStorage.setItem("journeyTab", "table"));
     if (localStorage.getItem("journeyTab") === "gantt" && tabBtn) bootstrap.Tab.getOrCreateInstance(tabBtn).show();
 
-    panel.querySelectorAll(".jstep").forEach((b) => b.addEventListener("click", () => load(panel.dataset.emp, b.dataset.stage)));
-    panel.querySelectorAll(".change-pill").forEach((b) => b.addEventListener("click", () => openChanges(JSON.parse(b.dataset.changes), b.dataset.title)));
+    panel.querySelectorAll(".sb").forEach((b) => b.addEventListener("click", () => load(panel.dataset.emp, b.dataset.stage)));
+    panel.querySelectorAll(".change-pill").forEach((b) => b.addEventListener("click", () => openChanges(JSON.parse(b.dataset.changes), b.dataset.title, panel)));
     panel.querySelectorAll(".todo-check").forEach((b) => b.addEventListener("click", async () => {
       b.disabled = true;
       try {
@@ -78,6 +123,7 @@ function initJourney(cfg) {
     const url = new URL(window.location);
     url.searchParams.set("emp", empId);
     url.searchParams.set("scope", cfg.scope);
+    url.searchParams.set("view", "people");
     if (stageId) url.searchParams.set("stage", stageId); else url.searchParams.delete("stage");
     history.replaceState(null, "", url);
   }
@@ -114,4 +160,5 @@ function initJourney(cfg) {
   });
 
   setupPanel();
+  setupInbox();
 }

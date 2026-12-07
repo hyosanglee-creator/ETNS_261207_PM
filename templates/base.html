@@ -26,29 +26,34 @@
       <nav class="nav flex-column">
       {% if current_user.role == 'admin' %}
         {% set menus = [
-          ('admin.dashboard', 'bi-speedometer2', '대시보드·생애주기', ['admin.dashboard', 'admin.overview', 'lifecycle.']),
-          ('admin.employees', 'bi-people', '조직원', ['admin.employee']),
-          ('gantt.index', 'bi-bar-chart-steps', '간트차트', ['gantt.']),
-          ('cases.index', 'bi-journal-text', '사례', ['cases.']),
-          ('laws.laws', 'bi-bank', '법령', ['laws.law', 'laws.review', 'laws.collect', 'laws.playbook']),
-          ('laws.situations', 'bi-life-preserver', '상황 대응', ['laws.situation']),
-          ('esrm.index', 'bi-arrow-left-right', 'ESRM', ['esrm.']),
-          ('admin.logs', 'bi-clock-history', '이력', ['admin.logs']),
-          ('admin.inquiries', 'bi-chat-dots', '문의', ['admin.inquir']),
+          ('업무', None, None, None, None),
+          ('admin.dashboard', 'bi-check2-square', '대시보드·생애주기', ['admin.dashboard', 'admin.overview', 'lifecycle.'], nav_counts.get('urgent')),
+          ('laws.situations', 'bi-life-preserver', '상황 대응', ['laws.situation'], nav_counts.get('situations')),
+          ('gantt.index', 'bi-bar-chart-steps', '간트차트', ['gantt.'], None),
+          ('admin.inquiries', 'bi-chat-dots', '문의', ['admin.inquir'], nav_counts.get('inquiries')),
+          ('참고', None, None, None, None),
+          ('cases.index', 'bi-journal-text', '사례', ['cases.'], None),
+          ('laws.laws', 'bi-bank', '법령', ['laws.law', 'laws.review', 'laws.collect', 'laws.playbook'], nav_counts.get('review')),
+          ('관리', None, None, None, None),
+          ('admin.employees', 'bi-people', '조직원', ['admin.employee'], None),
+          ('esrm.index', 'bi-arrow-left-right', 'ESRM', ['esrm.'], nav_counts.get('esrm')),
+          ('admin.logs', 'bi-clock-history', '이력', ['admin.logs'], None),
         ] %}
       {% else %}
         {% set menus = [
-          ('employee.dashboard', 'bi-speedometer2', '대시보드', ['employee.dashboard']),
-          ('employee.profile', 'bi-person-badge', '내 정보', ['employee.profile']),
-          ('employee.checklist', 'bi-check2-square', '내 체크리스트', ['employee.checklist']),
-          ('employee.schedule', 'bi-bar-chart-steps', '내 일정', ['gantt.', 'employee.schedule']),
-          ('employee.inquiries', 'bi-chat-dots', '문의', ['employee.inquir']),
+          ('employee.dashboard', 'bi-speedometer2', '대시보드', ['employee.dashboard'], None),
+          ('employee.profile', 'bi-person-badge', '내 정보', ['employee.profile'], None),
+          ('employee.checklist', 'bi-check2-square', '내 체크리스트', ['employee.checklist'], None),
+          ('employee.schedule', 'bi-bar-chart-steps', '내 일정', ['gantt.', 'employee.schedule'], None),
+          ('employee.inquiries', 'bi-chat-dots', '문의', ['employee.inquir'], None),
         ] %}
       {% endif %}
-      {% for endpoint, icon, label, prefixes in menus %}
+      {% for endpoint, icon, label, prefixes, count in menus %}
+        {% if not icon %}<div class="nav-section">{{ endpoint }}</div>{% else %}
         {% set active = namespace(v=false) %}
         {% for p in prefixes %}{% if ep.startswith(p) %}{% set active.v = true %}{% endif %}{% endfor %}
-        <a class="nav-link {{ 'active' if active.v }}" href="{{ url_for(endpoint) }}"><i class="bi {{ icon }}"></i> {{ _(label) }}</a>
+        <a class="nav-link {{ 'active' if active.v }}" href="{{ url_for(endpoint) }}"><i class="bi {{ icon }}"></i> <span class="flex-grow-1">{{ _(label) }}</span>{% if count %}<span class="nav-count">{{ count }}</span>{% endif %}</a>
+        {% endif %}
       {% endfor %}
       </nav>
     </div>
@@ -80,7 +85,7 @@
         </div>
         {% endif %}
         <div class="btn-group btn-group-sm" role="group">
-          <a href="{{ url_for('auth.set_lang', code='ko') }}" class="btn {{ 'btn-primary' if lang=='ko' else 'btn-outline-primary' }}">한국어</a>
+          <a href="{{ url_for('auth.set_lang', code='ko') }}" class="btn {{ 'btn-primary' if lang=='ko' else 'btn-outline-primary' }}">KO</a>
           <a href="{{ url_for('auth.set_lang', code='en') }}" class="btn {{ 'btn-primary' if lang=='en' else 'btn-outline-primary' }}">EN</a>
         </div>
         <div class="dropdown">
@@ -95,10 +100,12 @@
     </header>
     <main class="content">
       {% if current_user.must_change_password and request.endpoint != 'auth.change_password' %}
-      <div class="alert alert-warning py-2 small d-flex align-items-center gap-2">
+      <div class="pw-notice" id="pwNotice">
         <i class="bi bi-shield-exclamation"></i> {{ _('초기 비밀번호를 사용 중입니다. 비밀번호를 변경해 주세요.') }}
-        <a href="{{ url_for('auth.change_password') }}" class="ms-auto btn btn-sm btn-warning">{{ _('비밀번호 변경') }}</a>
+        <a href="{{ url_for('auth.change_password') }}" class="ms-2 fw-bold">{{ _('비밀번호 변경') }}</a>
+        <button type="button" class="btn-close btn-sm ms-auto" aria-label="닫기" onclick="sessionStorage.setItem('pwNoticeHidden','1');this.parentElement.remove()"></button>
       </div>
+      <script>if (sessionStorage.getItem('pwNoticeHidden')) document.getElementById('pwNotice').remove();</script>
       {% endif %}
       {% block content %}{% endblock %}
     </main>
@@ -150,8 +157,41 @@
 </div>
 {% endif %}
 
+{% if current_user.is_authenticated and current_user.role == 'admin' %}
+{# ---------- 오른쪽 아래 떠 있는 버튼: 스크롤해도 따라다님 ---------- #}
+<div class="fab-stack">
+  <button type="button" class="fab" data-bs-toggle="offcanvas" data-bs-target="#docsPanel" title="바뀐 서류·절차와 곧 필요한 서류">
+    <i class="bi bi-file-earmark-text"></i><span class="fab-label">서류·절차</span>{% if nav_counts.get('changes') %}<span class="fab-count">{{ nav_counts.get('changes') }}</span>{% endif %}
+  </button>
+  <button type="button" class="fab fab-dark" data-bs-toggle="offcanvas" data-bs-target="#memoPanel" title="메모">
+    <i class="bi bi-sticky"></i><span class="fab-label">메모</span>
+  </button>
+</div>
+<div class="offcanvas offcanvas-end side-panel" tabindex="-1" id="docsPanel" data-url="{{ url_for('admin.panel_docs') }}">
+  <div class="offcanvas-header"><h5 class="offcanvas-title"><i class="bi bi-file-earmark-text"></i> 서류·절차</h5><button type="button" class="btn-close" data-bs-dismiss="offcanvas"></button></div>
+  <div class="offcanvas-body p-0" id="docsBody"><div class="p-4 text-center text-muted small">불러오는 중…</div></div>
+</div>
+<div class="offcanvas offcanvas-end side-panel" tabindex="-1" id="memoPanel" data-url="{{ url_for('admin.api_memos') }}">
+  <div class="offcanvas-header"><h5 class="offcanvas-title"><i class="bi bi-sticky"></i> 메모</h5><button type="button" class="btn-close" data-bs-dismiss="offcanvas"></button></div>
+  <div class="offcanvas-body p-0 d-flex flex-column">
+    <form class="memo-new" id="memoForm">
+      <textarea class="form-control" id="memoText" rows="3" placeholder="메모를 입력하세요 (Ctrl+Enter 저장)"></textarea>
+      <div class="d-flex align-items-center gap-2 mt-2">
+        <label class="form-check-label small d-none" id="memoLinkWrap"><input type="checkbox" class="form-check-input me-1" id="memoLink" checked><span id="memoLinkName"></span>에 연결</label>
+        <button class="btn btn-primary btn-sm ms-auto">저장</button>
+      </div>
+    </form>
+    <div class="seg memo-filter mx-3 mb-2" id="memoFilter">
+      <a href="#" data-f="" class="on">전체</a><a href="#" data-f="emp" class="d-none" id="memoFilterEmp">이 직원</a><a href="#" data-f="pinned">고정</a>
+    </div>
+    <div class="memo-list flex-grow-1" id="memoList"></div>
+  </div>
+</div>
+{% endif %}
+
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
 <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+{% if current_user.is_authenticated and current_user.role == 'admin' %}<script src="{{ url_for('static', filename='js/side-panels.js') }}"></script>{% endif %}
 {% block scripts %}{% endblock %}
 </body>
 </html>

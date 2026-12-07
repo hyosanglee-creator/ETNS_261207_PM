@@ -1,8 +1,16 @@
 {% set ep = request.endpoint or '' %}
-<ul class="nav nav-underline dash-tabs mb-3">
-  <li class="nav-item"><a class="nav-link {{ 'active' if ep == 'admin.dashboard' }}" href="{{ url_for('admin.dashboard') }}"><i class="bi bi-person-lines-fill"></i> 직원별 생애주기</a></li>
-  <li class="nav-item"><a class="nav-link {{ 'active' if ep == 'admin.overview' }}" href="{{ url_for('admin.overview') }}"><i class="bi bi-speedometer2"></i> 전체 현황</a></li>
-  <li class="nav-item"><a class="nav-link {{ 'active' if ep == 'lifecycle.board' }}" href="{{ url_for('lifecycle.board') }}"><i class="bi bi-kanban"></i> 단계별 보드</a></li>
-  <li class="nav-item ms-md-auto"><a class="nav-link {{ 'active' if ep == 'lifecycle.stages' }}" href="{{ url_for('lifecycle.stages') }}"><i class="bi bi-list-ol"></i> 단계 정의</a></li>
-  <li class="nav-item"><a class="nav-link {{ 'active' if ep in ['lifecycle.templates', 'lifecycle.template_form'] }}" href="{{ url_for('lifecycle.templates') }}"><i class="bi bi-ui-checks"></i> 체크리스트 템플릿</a></li>
-</ul>
+{% set v = view if view is defined else '' %}
+<div class="subnav">
+  <a class="{{ 'on' if ep == 'admin.dashboard' and v == 'board' }}" href="{{ url_for('admin.dashboard') }}"><i class="bi bi-grid-1x2"></i> 직원별 대시보드</a>
+  <a class="{{ 'on' if ep == 'admin.dashboard' and v == 'tasks' }}" href="{{ url_for('admin.dashboard', view='tasks') }}"><i class="bi bi-check2-square"></i> 할 일</a>
+  <a class="{{ 'on' if ep == 'admin.dashboard' and v == 'people' }}" href="{{ url_for('admin.dashboard', view='people') }}"><i class="bi bi-person-lines-fill"></i> 생애주기 상세</a>
+  <a class="{{ 'on' if ep == 'lifecycle.board' }}" href="{{ url_for('lifecycle.board') }}"><i class="bi bi-kanban"></i> 단계 보드</a>
+  <a class="{{ 'on' if ep == 'admin.overview' }}" href="{{ url_for('admin.overview') }}"><i class="bi bi-bar-chart"></i> 전체 현황</a>
+  <div class="dropdown ms-auto">
+    <a href="#" class="{{ 'on' if ep in ['lifecycle.stages', 'lifecycle.templates', 'lifecycle.template_form'] }}" data-bs-toggle="dropdown"><i class="bi bi-gear"></i> 설정</a>
+    <ul class="dropdown-menu dropdown-menu-end">
+      <li><a class="dropdown-item" href="{{ url_for('lifecycle.stages') }}">단계 정의</a></li>
+      <li><a class="dropdown-item" href="{{ url_for('lifecycle.templates') }}">체크리스트 템플릿</a></li>
+    </ul>
+  </div>
+</div>
