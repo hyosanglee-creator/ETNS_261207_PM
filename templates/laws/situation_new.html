@@ -1,0 +1,31 @@
+{% extends 'base.html' %}
+{% block page_title %}상황 발생 입력{% endblock %}
+{% block content %}
+<form method="post" class="card" style="max-width: 820px">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="card-body row g-3">
+    <div class="col-12"><p class="small text-muted mb-0">직원과 상황 유형을 고르면 처리 경로, 관련 법령과 기한, 유사 사례, 필요 서류와 연락 기관을 한 화면에 보여줍니다.</p></div>
+    <div class="col-md-6"><label class="form-label">직원 *</label>
+      <input class="form-control mb-1" id="empSearch" placeholder="이름·사번 검색">
+      <select name="employee_id" id="empSelect" class="form-select" size="6" required>
+        {% for e in employees %}<option value="{{ e.id }}" data-text="{{ e.name_ko }} {{ e.name_en }} {{ e.emp_no }}" {{ 'selected' if preset.get('employee_id') == e.id|string }}>{{ e.name_ko }} ({{ e.nationality }} · {{ e.visa_type }} · {{ e.emp_no }})</option>{% endfor %}
+      </select></div>
+    <div class="col-md-6"><label class="form-label">상황 유형 *</label>
+      {% for k, v in SITUATION_TYPES.items() %}
+      <div class="form-check"><input class="form-check-input" type="radio" name="situation_type" value="{{ k }}" id="st{{ loop.index }}" {{ 'checked' if preset.get('situation_type') == k or (not preset.get('situation_type') and loop.first) }} required>
+        <label class="form-check-label" for="st{{ loop.index }}">{{ v }}</label></div>
+      {% endfor %}
+      <label class="form-label mt-2">발생일</label><input type="date" name="occurred_on" value="{{ today.isoformat() }}" class="form-control"></div>
+    <div class="col-12"><label class="form-label">상황 설명</label><textarea name="description" rows="4" class="form-control" placeholder="언제, 무슨 일이 있었는지, 지금까지 한 조치"></textarea></div>
+  </div>
+  <div class="card-footer bg-white"><button class="btn btn-danger"><i class="bi bi-search"></i> 해결 방안 보기</button></div>
+</form>
+{% endblock %}
+{% block scripts %}
+<script>
+document.getElementById("empSearch").addEventListener("input", (e) => {
+  const q = e.target.value.toLowerCase();
+  document.querySelectorAll("#empSelect option").forEach((o) => { o.hidden = q && !o.dataset.text.toLowerCase().includes(q); });
+});
+</script>
+{% endblock %}

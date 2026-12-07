@@ -1,0 +1,8 @@
+{% set ep = request.endpoint or '' %}
+<ul class="nav nav-underline dash-tabs mb-3">
+  <li class="nav-item"><a class="nav-link {{ 'active' if ep == 'admin.dashboard' }}" href="{{ url_for('admin.dashboard') }}"><i class="bi bi-person-lines-fill"></i> 직원별 생애주기</a></li>
+  <li class="nav-item"><a class="nav-link {{ 'active' if ep == 'admin.overview' }}" href="{{ url_for('admin.overview') }}"><i class="bi bi-speedometer2"></i> 전체 현황</a></li>
+  <li class="nav-item"><a class="nav-link {{ 'active' if ep == 'lifecycle.board' }}" href="{{ url_for('lifecycle.board') }}"><i class="bi bi-kanban"></i> 단계별 보드</a></li>
+  <li class="nav-item ms-md-auto"><a class="nav-link {{ 'active' if ep == 'lifecycle.stages' }}" href="{{ url_for('lifecycle.stages') }}"><i class="bi bi-list-ol"></i> 단계 정의</a></li>
+  <li class="nav-item"><a class="nav-link {{ 'active' if ep in ['lifecycle.templates', 'lifecycle.template_form'] }}" href="{{ url_for('lifecycle.templates') }}"><i class="bi bi-ui-checks"></i> 체크리스트 템플릿</a></li>
+</ul>

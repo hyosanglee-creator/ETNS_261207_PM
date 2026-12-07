@@ -1,0 +1,120 @@
+{% extends 'base.html' %}
+{% block page_title %}유사 {{ _('사례') }} 조회{% endblock %}
+
+{% macro case_card(c) -%}
+{% set r = info.get(c.id) %}
+<a class="case-card {{ 'is-new' if c.id in new_ids }}" href="{{ url_for('cases.detail', case_id=c.id) }}">
+  <div class="d-flex align-items-center gap-1 mb-1 flex-wrap">
+    <span class="badge sit-badge">{{ SITUATION_TYPES.get(c.situation_type, c.situation_type) }}</span>
+    {% if c.id in new_ids %}<span class="badge text-bg-danger">NEW</span>{% endif %}
+    <span class="ms-auto outcome outcome-{{ c.outcome }}">{% if c.outcome == 'success' %}<i class="bi bi-check-circle-fill"></i> 성공{% elif c.outcome == 'partial' %}<i class="bi bi-dash-circle-fill"></i> 부분{% else %}<i class="bi bi-x-circle-fill"></i> 실패{% endif %}</span>
+  </div>
+  <div class="fw-semibold case-title">{{ c.title }}</div>
+  <div class="small-muted mb-1">{{ c.occurred_on|d }} · {{ c.nationality or '-' }} · {{ c.visa_type or '-' }} · {{ c.duration_days or '-' }}일 소요</div>
+  <div class="small text-truncate-2 text-body-secondary">{{ c.result }}</div>
+  <div class="mt-2">
+    {% if searched and r and r[1] %}<span class="badge text-bg-primary me-1" title="유사도 점수">{{ r[1] }}점</span>{% endif %}
+    {% for t in c.tags or [] %}<span class="doc-chip {{ 'chip-on' if t == kw }}">#{{ t }}</span>{% endfor %}
+  </div>
+</a>
+{%- endmacro %}
+
+{% block content %}
+{% set a = args %}
+{% set base_args = a.to_dict() %}
+
+{# ---------- 검색 ---------- #}
+<form class="card card-body mb-3 search-hero">
+  <input type="hidden" name="view" value="{{ view }}">
+  {% if kw %}<input type="hidden" name="kw" value="{{ kw }}">{% endif %}
+  <div class="input-group input-group-lg">
+    <span class="input-group-text bg-white"><i class="bi bi-search"></i></span>
+    <input name="q" value="{{ a.get('q', '') }}" class="form-control" placeholder="어떤 상황인가요? 예: 비자 연장 서류보완, 이탈 신고">
+    <button class="btn btn-primary px-4">검색</button>
+  </div>
+  <div class="d-flex flex-wrap align-items-center gap-2 mt-2">
+    <button class="btn btn-sm btn-link px-0" type="button" data-bs-toggle="collapse" data-bs-target="#moreFilters"><i class="bi bi-sliders"></i> 상세 조건</button>
+    {% if searched or kw %}<a href="{{ url_for('cases.index', view=view) }}" class="btn btn-sm btn-light"><i class="bi bi-x"></i> 조건 지우기</a>{% endif %}
+    <a href="{{ url_for('cases.form') }}" class="btn btn-sm btn-outline-primary ms-auto"><i class="bi bi-plus"></i> 사례 등록</a>
+  </div>
+  <div class="collapse {{ 'show' if a.get('situation_type') or a.get('visa') or a.get('nationality') or a.get('outcome') }}" id="moreFilters">
+    <div class="row g-2 mt-1">
+      <div class="col-6 col-md-3"><label class="form-label small mb-1">상황 유형</label><select name="situation_type" class="form-select form-select-sm"><option value="">전체</option>{% for k, v in SITUATION_TYPES.items() %}<option value="{{ k }}" {{ 'selected' if a.get('situation_type') == k }}>{{ v }}</option>{% endfor %}</select></div>
+      <div class="col-6 col-md-3"><label class="form-label small mb-1">비자</label><select name="visa" class="form-select form-select-sm"><option value="">전체</option>{% for v in opts.visas %}<option {{ 'selected' if a.get('visa') == v }}>{{ v }}</option>{% endfor %}</select></div>
+      <div class="col-6 col-md-3"><label class="form-label small mb-1">국적</label><select name="nationality" class="form-select form-select-sm"><option value="">전체</option>{% for n in opts.nationalities %}<option {{ 'selected' if a.get('nationality') == n }}>{{ n }}</option>{% endfor %}</select></div>
+      <div class="col-6 col-md-3"><label class="form-label small mb-1">결과</label><select name="outcome" class="form-select form-select-sm"><option value="">전체</option>{% for k, v in [('success','성공'),('partial','부분'),('fail','실패')] %}<option value="{{ k }}" {{ 'selected' if a.get('outcome') == k }}>{{ v }}</option>{% endfor %}</select></div>
+    </div>
+    <div class="form-text">검색하면 비슷한 순서로 정렬됩니다: 상황 유형 일치 40 + 비자 25 + 국적 15 + 키워드 일치 수×5 (최대 20)</div>
+  </div>
+</form>
+
+{# ---------- 요약 ---------- #}
+<div class="row g-2 mb-3">
+  <div class="col-6 col-md-3"><div class="mini-stat"><div class="lbl">전체 사례</div><div class="num">{{ stats.total }}</div></div></div>
+  <div class="col-6 col-md-3"><div class="mini-stat"><div class="lbl">최근 6개월</div><div class="num text-primary">{{ stats.recent }}</div></div></div>
+  <div class="col-6 col-md-3"><div class="mini-stat"><div class="lbl">새 사례 (미확인)</div><div class="num text-danger">{{ stats.new }}</div></div></div>
+  <div class="col-6 col-md-3"><div class="mini-stat"><div class="lbl">성공 사례</div><div class="num text-success">{{ stats.success }}</div></div></div>
+</div>
+
+{# ---------- 보기 전환 ---------- #}
+<div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+  <div class="btn-group view-switch" role="group">
+    {% set _ = base_args.update({'view': 'period'}) %}
+    <a href="{{ url_for('cases.index', **base_args) }}" class="btn {{ 'btn-dark' if view == 'period' else 'btn-outline-dark' }}"><i class="bi bi-calendar3"></i> 6개월 단위</a>
+    {% set _ = base_args.update({'view': 'keyword'}) %}
+    <a href="{{ url_for('cases.index', **base_args) }}" class="btn {{ 'btn-dark' if view == 'keyword' else 'btn-outline-dark' }}"><i class="bi bi-tags"></i> 키워드별</a>
+  </div>
+  {% if searched %}<span class="small text-muted ms-2"><i class="bi bi-sort-down"></i> 각 묶음 안에서 비슷한 순서</span>{% endif %}
+</div>
+
+{# ---------- 키워드 칩 ---------- #}
+{% set ka = a.to_dict() %}{% set _ = ka.pop('kw', None) %}
+<div class="kw-cloud mb-3">
+  <a href="{{ url_for('cases.index', **ka) }}" class="kw-chip {{ 'on' if not kw }}">전체</a>
+  {% for k, items in all_keywords %}
+    {% set _ = ka.update({'kw': k}) %}
+    <a href="{{ url_for('cases.index', **ka) }}" class="kw-chip {{ 'on' if kw == k }}">#{{ k }} <span class="cnt">{{ items|length }}</span></a>
+  {% endfor %}
+</div>
+
+{% if not stats.total %}
+  <div class="card card-body text-center text-muted py-5"><i class="bi bi-search fs-2 mb-2"></i>조건에 맞는 사례가 없습니다.</div>
+{% elif view == 'period' %}
+  {% for g in periods %}
+  <section class="period-block">
+    <div class="period-head {{ 'current' if g.current }}">
+      <div class="period-dot"></div>
+      <div><div class="fw-bold">{{ g.label }} {% if g.current %}<span class="badge text-bg-primary">이번 반기</span>{% endif %}</div>
+        <div class="small-muted">{{ g.range }} · {{ g['items']|length }}건</div></div>
+    </div>
+    <div class="period-body"><div class="row g-2">
+      {% for c in g['items'] %}<div class="col-md-6 col-xxl-4">{{ case_card(c) }}</div>{% endfor %}
+    </div></div>
+  </section>
+  {% endfor %}
+{% else %}
+  <div class="row g-3">
+  {% for k, items in keywords %}
+    <div class="col-lg-6">
+      <div class="card h-100 kw-group">
+        {% set _ = ka.update({'kw': k}) %}
+        <div class="card-header d-flex align-items-center"><span class="kw-title">#{{ k }}</span><span class="badge text-bg-light border ms-2">{{ items|length }}건</span>
+          <a href="{{ url_for('cases.index', **ka) }}" class="ms-auto small fw-normal">이 키워드만 보기 <i class="bi bi-chevron-right"></i></a></div>
+        <div class="list-group list-group-flush">
+          {% for c in items[:5] %}
+          <a class="list-group-item list-group-item-action d-flex gap-2 align-items-start" href="{{ url_for('cases.detail', case_id=c.id) }}">
+            <span class="outcome outcome-{{ c.outcome }} pt-1">{% if c.outcome == 'success' %}<i class="bi bi-check-circle-fill"></i>{% elif c.outcome == 'partial' %}<i class="bi bi-dash-circle-fill"></i>{% else %}<i class="bi bi-x-circle-fill"></i>{% endif %}</span>
+            <div class="flex-grow-1 min-w-0">
+              <div class="fw-semibold text-truncate">{{ c.title }} {% if c.id in new_ids %}<span class="badge text-bg-danger">NEW</span>{% endif %}</div>
+              <div class="small-muted">{{ c.occurred_on|d }} · {{ SITUATION_TYPES.get(c.situation_type, c.situation_type) }} · {{ c.nationality }} {{ c.visa_type }}</div>
+            </div>
+          </a>
+          {% endfor %}
+          {% if items|length > 5 %}<a class="list-group-item small text-center" href="{{ url_for('cases.index', **ka) }}">{{ items|length - 5 }}건 더 보기</a>{% endif %}
+        </div>
+      </div>
+    </div>
+  {% endfor %}
+  </div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,30 @@
+{% extends 'base.html' %}
+{% block page_title %}{{ _('상황 대응') }}{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap gap-2 mb-3">
+  <a href="{{ url_for('laws.situation_new') }}" class="btn btn-danger"><i class="bi bi-plus-circle"></i> 상황 발생 입력</a>
+  <ul class="nav nav-pills ms-auto">
+    {% for code, label in [(None, '전체'), ('open', '접수'), ('in_progress', '진행 중'), ('closed', '종료')] %}
+    <li class="nav-item"><a class="nav-link py-1 {{ 'active' if status == code }}" href="{{ url_for('laws.situations', status=code) if code else url_for('laws.situations') }}">{{ label }}</a></li>
+    {% endfor %}
+  </ul>
+</div>
+<div class="card"><div class="table-responsive">
+  <table class="table table-hover align-middle mb-0">
+    <thead><tr><th>발생일</th><th>상황 유형</th><th>직원</th><th>설명</th><th>진행</th><th>상태</th></tr></thead>
+    <tbody>
+    {% for s in items %}
+      {% set total = s.checklist_items|length %}{% set done = s.checklist_items|selectattr('status', 'equalto', 'done')|list|length %}
+      <tr>
+        <td class="nowrap">{{ s.occurred_on|d }}</td>
+        <td><a href="{{ url_for('laws.situation_detail', sit_id=s.id) }}" class="fw-semibold">{{ SITUATION_TYPES.get(s.situation_type) }}</a></td>
+        <td class="nowrap"><a href="{{ url_for('admin.employee_detail', emp_id=s.employee_id) }}">{{ s.employee.name_ko }}</a><div class="small-muted">{{ s.employee.nationality }} · {{ s.employee.visa_type }}</div></td>
+        <td class="small">{{ (s.description or '')|truncate(70) }}</td>
+        <td class="small nowrap">{{ done }}/{{ total }}</td>
+        <td>{% if s.status == 'closed' %}<span class="badge st-done">종료</span>{% elif s.status == 'in_progress' %}<span class="badge st-in_progress">진행 중</span>{% else %}<span class="badge st-imminent">접수</span>{% endif %}</td>
+      </tr>
+    {% else %}<tr><td colspan="6" class="text-center text-muted py-4">등록된 상황이 없습니다.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+</div></div>
+{% endblock %}

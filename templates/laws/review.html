@@ -1,0 +1,30 @@
+{% extends 'base.html' %}
+{% block page_title %}법령 개정 · 검토 필요{% endblock %}
+{% block content %}
+{% include 'laws/_nav.html' %}
+<p class="small text-muted">법령이 개정되어 내용 확인이 필요한 체크리스트 템플릿과 플레이북입니다. 내용을 고친 뒤 '검토 완료'를 누르세요.</p>
+<div class="row g-3">
+  <div class="col-lg-6">
+    <div class="card"><div class="card-header">체크리스트 템플릿 ({{ tpls|length }})</div>
+      <ul class="list-group list-group-flush">
+      {% for t in tpls %}
+        <li class="list-group-item d-flex justify-content-between align-items-center gap-2">
+          <span><a href="{{ url_for('lifecycle.template_form', tid=t.id) }}">{{ t.title }}</a><div class="small-muted">{{ t.stage.name_ko }} · {{ t.law.full_name if t.law else '' }}{% if t.law and t.law.amended_on %} (개정 {{ t.law.amended_on|d }}){% endif %}</div></span>
+          <form method="post" action="{{ url_for('lifecycle.template_reviewed', tid=t.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-sm btn-outline-success text-nowrap">검토 완료</button></form>
+        </li>
+      {% else %}<li class="list-group-item text-muted small">검토할 템플릿이 없습니다.</li>{% endfor %}
+      </ul></div>
+  </div>
+  <div class="col-lg-6">
+    <div class="card"><div class="card-header">플레이북 ({{ pbs|length }})</div>
+      <ul class="list-group list-group-flush">
+      {% for p in pbs %}
+        <li class="list-group-item d-flex justify-content-between align-items-center gap-2">
+          <span><a href="{{ url_for('laws.playbook_form', pb_id=p.id) }}">{{ p.title }}</a><div class="small-muted">{{ p.laws|map(attribute='full_name')|join(', ') }}</div></span>
+          <form method="post" action="{{ url_for('laws.playbook_reviewed', pb_id=p.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-sm btn-outline-success text-nowrap">검토 완료</button></form>
+        </li>
+      {% else %}<li class="list-group-item text-muted small">검토할 플레이북이 없습니다.</li>{% endfor %}
+      </ul></div>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,42 @@
+{% extends 'base.html' %}
+{% from 'macros.html' import visa_badge with context %}
+{% block page_title %}{{ _('내 정보') }}{% endblock %}
+{% block content %}
+<div class="row g-3">
+  <div class="col-lg-6">
+    <div class="card h-100"><div class="card-header">{{ _('기본 정보') }}</div>
+      <div class="card-body">
+        <dl class="row mb-0">
+          <dt class="col-4">{{ _('사번') }}</dt><dd class="col-8">{{ emp.emp_no }}</dd>
+          <dt class="col-4">{{ _('이름') }}</dt><dd class="col-8">{{ emp.name_ko }} / {{ emp.name_en }}</dd>
+          <dt class="col-4">{{ _('국적') }}</dt><dd class="col-8">{{ emp.nationality }}</dd>
+          <dt class="col-4">{{ _('부서') }}</dt><dd class="col-8">{{ emp.department }}</dd>
+          <dt class="col-4">{{ _('직급') }}</dt><dd class="col-8">{{ emp.position }}</dd>
+          <dt class="col-4">{{ _('입사일') }}</dt><dd class="col-8">{{ emp.hire_date|d }}</dd>
+          <dt class="col-4">{{ _('입국일') }}</dt><dd class="col-8">{{ emp.entry_date|d }}</dd>
+          <dt class="col-4">{{ _('현재 단계') }}</dt><dd class="col-8">{{ emp.stage.label(lang) if emp.stage else '-' }}</dd>
+          <dt class="col-4">{{ _('담당 관리자') }}</dt><dd class="col-8">{{ emp.manager.display_name if emp.manager else '-' }}</dd>
+        </dl>
+        <hr>
+        <h6>{{ _('비자 정보') }}</h6>
+        <dl class="row mb-0">
+          <dt class="col-4">{{ _('비자 종류') }}</dt><dd class="col-8">{{ emp.visa_type }}</dd>
+          <dt class="col-4">{{ _('비자 만료일') }}</dt><dd class="col-8">{{ emp.visa_expiry|d }} {{ visa_badge(emp.visa_expiry) }}</dd>
+        </dl>
+      </div></div>
+  </div>
+  <div class="col-lg-6">
+    <div class="card h-100"><div class="card-header">{{ _('연락처 수정') }}</div>
+      <div class="card-body">
+        <form method="post">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <div class="mb-3"><label class="form-label">{{ _('전화') }}</label><input name="phone" value="{{ emp.phone or '' }}" class="form-control"></div>
+          <div class="mb-3"><label class="form-label">{{ _('이메일') }}</label><input type="email" name="email" value="{{ emp.email or '' }}" class="form-control"></div>
+          <div class="mb-3"><label class="form-label">{{ _('체류지') }}</label><input name="address" value="{{ emp.address or '' }}" class="form-control">
+            <div class="form-text text-warning-emphasis"><i class="bi bi-info-circle"></i> {{ _('체류지를 바꾸면 15일 이내에 체류지 변경 신고가 필요합니다. 담당 관리자에게 알려 주세요.') }}</div></div>
+          <button class="btn btn-primary"><i class="bi bi-save"></i> {{ _('저장') }}</button>
+        </form>
+      </div></div>
+  </div>
+</div>
+{% endblock %}

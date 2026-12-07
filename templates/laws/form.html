@@ -1,0 +1,25 @@
+{% extends 'base.html' %}
+{% block page_title %}법령 {{ '수정' if law else '등록' }}{% endblock %}
+{% block content %}
+{% include 'laws/_nav.html' %}
+<form method="post" class="card" style="max-width: 920px">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="card-body row g-3">
+    <div class="col-12"><div class="alert alert-info small py-2 mb-0"><i class="bi bi-lightbulb"></i> 개정일을 새로 입력하거나 요약을 바꾸면, 이 법령과 연결된 체크리스트 템플릿·플레이북을 찾아 자동으로 '검토 필요'로 표시합니다.</div></div>
+    <div class="col-md-6"><label class="form-label">법령명 *</label><input name="name" value="{{ law.name if law else '' }}" class="form-control" required list="lawNames">
+      <datalist id="lawNames"><option value="출입국관리법"><option value="외국인근로자의 고용 등에 관한 법률"><option value="근로기준법"><option value="산업안전보건법"><option value="산업재해보상보험법"></datalist></div>
+    <div class="col-md-3"><label class="form-label">조항</label><input name="article" value="{{ law.article if law else '' }}" class="form-control" placeholder="제25조"></div>
+    <div class="col-md-3"><label class="form-label">법정 기한</label><input name="deadline_rule" value="{{ law.deadline_rule or '' if law else '' }}" class="form-control" placeholder="15일 이내 신고"></div>
+    <div class="col-md-6"><label class="form-label">키워드 <span class="small text-muted">(쉼표로 구분, 예: 비자, 체류기간연장)</span></label><input name="keywords" value="{{ (law.keywords or [])|join(', ') if law else '' }}" class="form-control" placeholder="비자, 체류기간연장"></div>
+    <div class="col-12"><label class="form-label">요약</label><textarea name="summary" rows="4" class="form-control">{{ law.summary if law else '' }}</textarea></div>
+    <div class="col-md-3"><label class="form-label">시행일</label><input type="date" name="enforced_on" value="{{ law.enforced_on.isoformat() if law and law.enforced_on else '' }}" class="form-control"></div>
+    <div class="col-md-3"><label class="form-label">개정일</label><input type="date" name="amended_on" value="{{ law.amended_on.isoformat() if law and law.amended_on else '' }}" class="form-control"></div>
+    <div class="col-md-6"><label class="form-label">출처 URL</label><input name="source_url" value="{{ law.source_url or '' if law else '' }}" class="form-control" placeholder="https://www.law.go.kr/..."></div>
+    <div class="col-md-6"><label class="form-label">영향받는 비자</label>
+      <div class="d-flex flex-wrap gap-2">{% for v in visas %}<div class="form-check"><input class="form-check-input" type="checkbox" name="affected_visas" value="{{ v }}" id="av{{ loop.index }}" {{ 'checked' if law and v in (law.affected_visas or []) }}><label class="form-check-label small" for="av{{ loop.index }}">{{ v }}</label></div>{% endfor %}</div></div>
+    <div class="col-md-6"><label class="form-label">영향받는 단계·상황</label>
+      <div class="d-flex flex-wrap gap-2">{% for code, name in scopes %}<div class="form-check"><input class="form-check-input" type="checkbox" name="affected_stages" value="{{ code }}" id="as{{ loop.index }}" {{ 'checked' if law and code in (law.affected_stages or []) }}><label class="form-check-label small" for="as{{ loop.index }}">{{ name }}</label></div>{% endfor %}</div></div>
+  </div>
+  <div class="card-footer bg-white"><button class="btn btn-primary">저장</button> <a href="{{ url_for('laws.law_detail', law_id=law.id) if law else url_for('laws.laws') }}" class="btn btn-light">취소</a></div>
+</form>
+{% endblock %}

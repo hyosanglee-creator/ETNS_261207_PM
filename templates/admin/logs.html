@@ -1,0 +1,42 @@
+{% extends 'base.html' %}
+{% from 'macros.html' import source_badge, action_icon, pager with context %}
+{% block page_title %}{{ _('이력') }} 검색{% endblock %}
+{% block content %}
+{% set a = request.args %}
+<form class="card card-body mb-3 filter-bar">
+  <div class="row g-2 align-items-end">
+    <div class="col-6 col-md-2"><label class="form-label small mb-1">시작일</label><input type="date" name="start" value="{{ a.get('start', '') }}" class="form-control form-control-sm"></div>
+    <div class="col-6 col-md-2"><label class="form-label small mb-1">종료일</label><input type="date" name="end" value="{{ a.get('end', '') }}" class="form-control form-control-sm"></div>
+    <div class="col-6 col-md-2"><label class="form-label small mb-1">직원</label><select name="employee" class="form-select form-select-sm"><option value="">전체</option>{% for e in opts.employees %}<option value="{{ e.id }}" {{ 'selected' if a.get('employee') == e.id|string }}>{{ e.name_ko }}</option>{% endfor %}</select></div>
+    <div class="col-6 col-md-2"><label class="form-label small mb-1">작업자</label><select name="actor" class="form-select form-select-sm"><option value="">전체</option>{% for x in opts.actors %}<option {{ 'selected' if a.get('actor') == x }}>{{ x }}</option>{% endfor %}</select></div>
+    <div class="col-6 col-md-2"><label class="form-label small mb-1">작업 종류</label><select name="action" class="form-select form-select-sm"><option value="">전체</option>{% for x in opts.actions %}<option {{ 'selected' if a.get('action') == x }}>{{ x }}</option>{% endfor %}</select></div>
+    <div class="col-6 col-md-2"><label class="form-label small mb-1">대상</label><select name="entity" class="form-select form-select-sm"><option value="">전체</option>{% for x in opts.entities %}<option {{ 'selected' if a.get('entity') == x }}>{{ x }}</option>{% endfor %}</select></div>
+    <div class="col-6 col-md-2"><label class="form-label small mb-1">출처</label><select name="source" class="form-select form-select-sm"><option value="">전체</option>{% for x, l in [('manual','수동'),('esrm','ESRM'),('system','시스템'),('scheduler','스케줄러')] %}<option value="{{ x }}" {{ 'selected' if a.get('source') == x }}>{{ l }}</option>{% endfor %}</select></div>
+    <div class="col-6 col-md-3"><label class="form-label small mb-1">내용</label><input name="q" value="{{ a.get('q', '') }}" class="form-control form-control-sm" placeholder="설명 키워드"></div>
+    <div class="col-12 col-md-auto d-flex gap-1">
+      <button class="btn btn-sm btn-primary"><i class="bi bi-search"></i> 검색</button>
+      <a href="{{ url_for('admin.logs') }}" class="btn btn-sm btn-light">초기화</a>
+      <a href="{{ url_for('admin.logs_export', **a.to_dict()) }}" class="btn btn-sm btn-outline-secondary"><i class="bi bi-download"></i> CSV</a>
+    </div>
+  </div>
+</form>
+<div class="card">
+  <div class="card-header small text-muted">총 {{ pagination.total }}건 · 이력은 수정·삭제할 수 없습니다.</div>
+  <div class="table-responsive">
+    <table class="table table-sm table-hover align-middle mb-0">
+      <thead><tr><th>일시</th><th>작업자</th><th>출처</th><th>직원</th><th>작업</th><th>내용</th></tr></thead>
+      <tbody>
+      {% for l in pagination.items %}
+        <tr>
+          <td class="nowrap small">{{ l.created_at|dt }}</td><td class="nowrap">{{ l.actor_name }}</td><td>{{ source_badge(l.source) }}</td>
+          <td class="nowrap">{% if l.employee %}<a href="{{ url_for('admin.employee_detail', emp_id=l.employee_id) }}">{{ l.employee.name_ko }}</a>{% else %}-{% endif %}</td>
+          <td class="nowrap small">{{ action_icon(l.action) }} {{ l.action }}</td>
+          <td>{{ l.description }}{% if l.field_name and l.old_value is not none %}<div class="small-muted">{{ l.field_name }}: {{ l.old_value or '(없음)' }} → {{ l.new_value or '(없음)' }}</div>{% endif %}</td>
+        </tr>
+      {% else %}<tr><td colspan="6" class="text-center text-muted py-4">조건에 맞는 이력이 없습니다.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{{ pager(pagination, 'admin.logs') }}
+{% endblock %}

@@ -1,0 +1,5 @@
+<ul class="nav nav-pills mb-3">
+  <li class="nav-item"><a class="nav-link {{ 'active' if request.endpoint in ['laws.laws', 'laws.law_form', 'laws.law_detail'] }}" href="{{ url_for('laws.laws') }}"><i class="bi bi-bank"></i> 법령·규제</a></li>
+  <li class="nav-item"><a class="nav-link {{ 'active' if request.endpoint == 'laws.review' }}" href="{{ url_for('laws.review') }}"><i class="bi bi-exclamation-diamond"></i> 검토 필요</a></li>
+  <li class="nav-item"><a class="nav-link {{ 'active' if request.endpoint in ['laws.playbooks', 'laws.playbook_form'] }}" href="{{ url_for('laws.playbooks') }}"><i class="bi bi-signpost-split"></i> 플레이북(해결 방안)</a></li>
+</ul>

@@ -1,0 +1,31 @@
+{% extends 'base.html' %}
+{% from 'macros.html' import notif_icon %}
+{% block page_title %}알림{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+  <ul class="nav nav-pills">
+    <li class="nav-item"><a class="nav-link {{ 'active' if not kind }}" href="{{ url_for('admin.notifications') }}">전체</a></li>
+    <li class="nav-item"><a class="nav-link {{ 'active' if kind == 'law' }}" href="{{ url_for('admin.notifications', kind='law') }}"><i class="bi bi-bank"></i> 법령·규제</a></li>
+    <li class="nav-item"><a class="nav-link {{ 'active' if kind == 'case' }}" href="{{ url_for('admin.notifications', kind='case') }}"><i class="bi bi-journal-text"></i> 사례</a></li>
+  </ul>
+  <form method="post" action="{{ url_for('admin.notifications_read') }}" class="ms-auto">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="all" value="1">
+    <button class="btn btn-sm btn-outline-primary"><i class="bi bi-check2-all"></i> 모두 읽음</button>
+  </form>
+</div>
+<div class="card">
+  {% for n in rows %}
+    <a class="notif-item {{ 'unread' if n.id not in read }}" href="{{ url_for('admin.notification_go', nid=n.id) }}">
+      {{ notif_icon(n.kind) }}
+      <div class="flex-grow-1 min-w-0">
+        <div class="fw-semibold">{{ n.title }}</div>
+        {% if n.body %}<div class="small text-muted text-truncate-2">{{ n.body }}</div>{% endif %}
+        <div class="small-muted">{{ n.created_at|dt }}</div>
+      </div>
+      <i class="bi bi-chevron-right text-muted"></i>
+    </a>
+  {% else %}
+    <div class="card-body text-center text-muted">알림이 없습니다.</div>
+  {% endfor %}
+</div>
+{% endblock %}

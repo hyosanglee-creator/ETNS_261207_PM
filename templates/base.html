@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="{{ lang }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{{ _('외국인 임직원 생애주기 관리') }}{% endblock %}</title>
+  <link href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  <link href="{{ url_for('static', filename='css/app.css') }}" rel="stylesheet">
+  <meta name="csrf-token" content="{{ csrf_token() }}">
+  {% block head %}{% endblock %}
+</head>
+<body>
+{% from 'macros.html' import notif_icon %}
+{% if current_user.is_authenticated %}
+<div class="app-shell">
+  <aside class="offcanvas-lg offcanvas-start sidebar" tabindex="-1" id="sidebar">
+    <div class="offcanvas-header d-lg-none">
+      <span class="brand-word">etners</span>
+      <button type="button" class="btn-close btn-close-white" data-bs-dismiss="offcanvas" data-bs-target="#sidebar"></button>
+    </div>
+    <div class="sidebar-inner">
+      <a class="brand" href="{{ url_for('auth.index') }}"><span class="brand-word">etners</span><span class="brand-sub">{{ _('외국인 임직원 생애주기 관리') }}</span></a>
+      {% set ep = request.endpoint or '' %}
+      <nav class="nav flex-column">
+      {% if current_user.role == 'admin' %}
+        {% set menus = [
+          ('admin.dashboard', 'bi-speedometer2', '대시보드·생애주기', ['admin.dashboard', 'admin.overview', 'lifecycle.']),
+          ('admin.employees', 'bi-people', '조직원', ['admin.employee']),
+          ('gantt.index', 'bi-bar-chart-steps', '간트차트', ['gantt.']),
+          ('cases.index', 'bi-journal-text', '사례', ['cases.']),
+          ('laws.laws', 'bi-bank', '법령', ['laws.law', 'laws.review', 'laws.collect', 'laws.playbook']),
+          ('laws.situations', 'bi-life-preserver', '상황 대응', ['laws.situation']),
+          ('esrm.index', 'bi-arrow-left-right', 'ESRM', ['esrm.']),
+          ('admin.logs', 'bi-clock-history', '이력', ['admin.logs']),
+          ('admin.inquiries', 'bi-chat-dots', '문의', ['admin.inquir']),
+        ] %}
+      {% else %}
+        {% set menus = [
+          ('employee.dashboard', 'bi-speedometer2', '대시보드', ['employee.dashboard']),
+          ('employee.profile', 'bi-person-badge', '내 정보', ['employee.profile']),
+          ('employee.checklist', 'bi-check2-square', '내 체크리스트', ['employee.checklist']),
+          ('employee.schedule', 'bi-bar-chart-steps', '내 일정', ['gantt.', 'employee.schedule']),
+          ('employee.inquiries', 'bi-chat-dots', '문의', ['employee.inquir']),
+        ] %}
+      {% endif %}
+      {% for endpoint, icon, label, prefixes in menus %}
+        {% set active = namespace(v=false) %}
+        {% for p in prefixes %}{% if ep.startswith(p) %}{% set active.v = true %}{% endif %}{% endfor %}
+        <a class="nav-link {{ 'active' if active.v }}" href="{{ url_for(endpoint) }}"><i class="bi {{ icon }}"></i> {{ _(label) }}</a>
+      {% endfor %}
+      </nav>
+    </div>
+  </aside>
+  <div class="main">
+    <header class="topbar">
+      <button class="btn btn-outline-secondary btn-sm d-lg-none" data-bs-toggle="offcanvas" data-bs-target="#sidebar" aria-label="menu"><i class="bi bi-list"></i></button>
+      <div class="fw-semibold text-truncate">{% block page_title %}{% endblock %}</div>
+      <div class="ms-auto d-flex align-items-center gap-2">
+        {% if current_user.role == 'admin' %}
+        <div class="dropdown">
+          <button class="btn btn-sm btn-light position-relative notif-bell" data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-label="알림">
+            <i class="bi bi-bell{{ '-fill text-warning' if notif_unread }}"></i>
+            {% if notif_unread %}<span class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger" id="notifCount">{{ notif_unread|length }}</span>{% endif %}
+          </button>
+          <div class="dropdown-menu dropdown-menu-end p-0 notif-menu">
+            <div class="d-flex align-items-center px-3 py-2 border-bottom"><b class="small">알림</b>
+              {% if notif_unread %}<form method="post" action="{{ url_for('admin.notifications_read') }}" class="ms-auto"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="all" value="1"><button class="btn btn-link btn-sm p-0">모두 읽음</button></form>{% endif %}</div>
+            <div class="notif-list">
+            {% for n in notif_recent %}
+              <a class="notif-item {{ 'unread' if n.id in notif_unread_ids }}" href="{{ url_for('admin.notification_go', nid=n.id) }}">
+                {{ notif_icon(n.kind) }}
+                <div class="flex-grow-1 min-w-0"><div class="text-truncate small fw-semibold">{{ n.title }}</div><div class="small-muted">{{ n.created_at|dt }}</div></div>
+              </a>
+            {% else %}<div class="px-3 py-4 text-center small text-muted">알림이 없습니다.</div>{% endfor %}
+            </div>
+            <a class="d-block text-center small py-2 border-top" href="{{ url_for('admin.notifications') }}">전체 알림 보기</a>
+          </div>
+        </div>
+        {% endif %}
+        <div class="btn-group btn-group-sm" role="group">
+          <a href="{{ url_for('auth.set_lang', code='ko') }}" class="btn {{ 'btn-primary' if lang=='ko' else 'btn-outline-primary' }}">한국어</a>
+          <a href="{{ url_for('auth.set_lang', code='en') }}" class="btn {{ 'btn-primary' if lang=='en' else 'btn-outline-primary' }}">EN</a>
+        </div>
+        <div class="dropdown">
+          <button class="btn btn-sm btn-light dropdown-toggle" data-bs-toggle="dropdown"><i class="bi bi-person-circle"></i> <span class="d-none d-sm-inline">{{ current_user.display_name }}</span></button>
+          <ul class="dropdown-menu dropdown-menu-end">
+            <li><span class="dropdown-item-text small text-muted">{{ current_user.login_id }} · {{ _('관리자') if current_user.role=='admin' else _('직원') }}</span></li>
+            <li><a class="dropdown-item" href="{{ url_for('auth.change_password') }}"><i class="bi bi-key"></i> {{ _('비밀번호 변경') }}</a></li>
+            <li><a class="dropdown-item" href="{{ url_for('auth.logout') }}"><i class="bi bi-box-arrow-right"></i> {{ _('로그아웃') }}</a></li>
+          </ul>
+        </div>
+      </div>
+    </header>
+    <main class="content">
+      {% if current_user.must_change_password and request.endpoint != 'auth.change_password' %}
+      <div class="alert alert-warning py-2 small d-flex align-items-center gap-2">
+        <i class="bi bi-shield-exclamation"></i> {{ _('초기 비밀번호를 사용 중입니다. 비밀번호를 변경해 주세요.') }}
+        <a href="{{ url_for('auth.change_password') }}" class="ms-auto btn btn-sm btn-warning">{{ _('비밀번호 변경') }}</a>
+      </div>
+      {% endif %}
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+</div>
+{% else %}
+  {% block public %}{% endblock %}
+{% endif %}
+
+<div class="toast-container position-fixed top-0 end-0 p-3" id="toastArea">
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for cat, msg in messages %}
+  <div class="toast align-items-center text-bg-{{ cat if cat in ['success','danger','warning','info','primary'] else 'secondary' }} border-0" role="alert" data-bs-delay="{{ 9000 if cat in ['danger','warning'] else 5000 }}">
+    <div class="d-flex"><div class="toast-body">{{ msg }}</div><button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast"></button></div>
+  </div>
+  {% endfor %}
+{% endwith %}
+</div>
+
+{% if current_user.is_authenticated and current_user.role == 'admin' and notif_unread %}
+<div class="modal fade" id="notifPopup" tabindex="-1" data-max-id="{{ notif_unread|map(attribute='id')|max }}">
+  <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable"><div class="modal-content">
+    <div class="modal-header notif-popup-head">
+      <h5 class="modal-title"><i class="bi bi-bell-fill"></i> 확인하지 않은 알림 {{ notif_unread|length }}건</h5>
+      <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+    </div>
+    <div class="modal-body p-0">
+      {% set cases_ = notif_unread|selectattr('kind', 'in', ['case_new', 'case_updated'])|list %}
+      {% set laws_ = notif_unread|selectattr('kind', 'in', ['law_amended', 'law_new'])|list %}
+      {% for label, group, icon in [('법령·규제 변경', laws_, 'bi-bank'), ('새로운·수정된 사례', cases_, 'bi-journal-text')] if group %}
+        <div class="px-3 pt-3 pb-1 small fw-bold text-muted"><i class="bi {{ icon }}"></i> {{ label }} ({{ group|length }})</div>
+        {% for n in group[:6] %}
+        <a class="notif-item unread" href="{{ url_for('admin.notification_go', nid=n.id) }}">
+          {{ notif_icon(n.kind) }}
+          <div class="flex-grow-1 min-w-0"><div class="fw-semibold small">{{ n.title }}</div>
+            {% if n.body %}<div class="small text-muted text-truncate-2">{{ n.body }}</div>{% endif %}
+            <div class="small-muted">{{ n.created_at|dt }}</div></div>
+          <i class="bi bi-chevron-right text-muted"></i>
+        </a>
+        {% endfor %}
+        {% if group|length > 6 %}<div class="px-3 pb-2 small text-muted">외 {{ group|length - 6 }}건</div>{% endif %}
+      {% endfor %}
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-light" data-bs-dismiss="modal">나중에</button>
+      <button class="btn btn-primary" id="notifReadAll" data-ids="{{ notif_unread|map(attribute='id')|join(',') }}" data-url="{{ url_for('admin.notifications_read') }}"><i class="bi bi-check2-all"></i> 모두 확인</button>
+    </div>
+  </div></div>
+</div>
+{% endif %}
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script src="{{ url_for('static', filename='js/app.js') }}"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

@@ -1,0 +1,48 @@
+{% extends 'base.html' %}
+{% block page_title %}{{ '직원 정보 수정' if emp else '직원 등록' }}{% endblock %}
+{% block content %}
+{% macro val(k) %}{% set v = form.get(k) if form.get is defined else form[k] %}{{ v if v is not none else '' }}{% endmacro %}
+<form method="post" class="card">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="card-body">
+    {% if not emp %}<div class="alert alert-info small py-2"><i class="bi bi-info-circle"></i> 등록하면 로그인 계정(사번 소문자 / 초기 비밀번호 1234)과 선택한 단계의 체크리스트·간트 업무가 자동으로 만들어집니다.</div>{% endif %}
+    <h6 class="text-primary">기본 정보</h6>
+    <div class="row g-3 mb-4">
+      <div class="col-md-2"><label class="form-label">사번</label><input name="emp_no" value="{{ val('emp_no') }}" class="form-control" placeholder="자동"></div>
+      <div class="col-md-3"><label class="form-label">이름(한글) *</label><input name="name_ko" value="{{ val('name_ko') }}" class="form-control" required></div>
+      <div class="col-md-3"><label class="form-label">이름(영문)</label><input name="name_en" value="{{ val('name_en') }}" class="form-control"></div>
+      <div class="col-md-2"><label class="form-label">국적 *</label><input name="nationality" value="{{ val('nationality') }}" class="form-control" required list="natList">
+        <datalist id="natList">{% for n in ['베트남','네팔','우즈베키스탄','필리핀','인도네시아','캄보디아','미얀마','몽골','중국','인도','미국','태국','스리랑카','방글라데시'] %}<option value="{{ n }}">{% endfor %}</datalist></div>
+      <div class="col-md-2"><label class="form-label">선호 언어</label>
+        <select name="language" class="form-select">{% for code, name in [('en','English'),('ko','한국어'),('vi','Tiếng Việt'),('ne','नेपाली'),('uz','Oʻzbek'),('id','Bahasa'),('km','ខ្មែរ'),('my','မြန်မာ'),('mn','Монгол'),('zh','中文')] %}<option value="{{ code }}" {{ 'selected' if val('language')|trim == code }}>{{ name }}</option>{% endfor %}</select></div>
+      <div class="col-md-3"><label class="form-label">부서</label><input name="department" value="{{ val('department') }}" class="form-control"></div>
+      <div class="col-md-3"><label class="form-label">직급</label><input name="position" value="{{ val('position') }}" class="form-control"></div>
+      <div class="col-md-3"><label class="form-label">담당 관리자</label>
+        <select name="manager_id" class="form-select">{% for m in managers %}<option value="{{ m.id }}" {{ 'selected' if val('manager_id')|trim == m.id|string or (not val('manager_id')|trim and m.id == current_user.id) }}>{{ m.display_name }}</option>{% endfor %}</select></div>
+      <div class="col-md-3"><label class="form-label">생애주기 단계</label>
+        <select name="current_stage_id" class="form-select">{% for s in stages %}<option value="{{ s.id }}" {{ 'selected' if val('current_stage_id')|trim == s.id|string }}>{{ s.order_no }}. {{ s.name_ko }}</option>{% endfor %}</select>
+        {% if emp %}<div class="form-text">바꾸면 새 단계 체크리스트가 자동 생성됩니다.</div>{% endif %}</div>
+    </div>
+    <h6 class="text-primary">비자·일정</h6>
+    <div class="row g-3 mb-4">
+      <div class="col-md-2"><label class="form-label">비자 종류 *</label><input name="visa_type" value="{{ val('visa_type') }}" class="form-control" list="visaList" required>
+        <datalist id="visaList">{% for v in visas %}<option value="{{ v }}">{% endfor %}</datalist></div>
+      <div class="col-md-2"><label class="form-label">비자 만료일 *</label><input type="date" name="visa_expiry" value="{{ val('visa_expiry') }}" class="form-control" required></div>
+      <div class="col-md-2"><label class="form-label">입사일 *</label><input type="date" name="hire_date" value="{{ val('hire_date') }}" class="form-control" required></div>
+      <div class="col-md-2"><label class="form-label">입국일</label><input type="date" name="entry_date" value="{{ val('entry_date') }}" class="form-control"></div>
+      <div class="col-md-2"><label class="form-label">계약 만료일</label><input type="date" name="contract_end" value="{{ val('contract_end') }}" class="form-control"></div>
+      <div class="col-md-2"><label class="form-label">퇴사(예정)일</label><input type="date" name="resignation_date" value="{{ val('resignation_date') }}" class="form-control"></div>
+    </div>
+    <h6 class="text-primary">연락처</h6>
+    <div class="row g-3">
+      <div class="col-md-6"><label class="form-label">체류지</label><input name="address" value="{{ val('address') }}" class="form-control"></div>
+      <div class="col-md-3"><label class="form-label">전화</label><input name="phone" value="{{ val('phone') }}" class="form-control"></div>
+      <div class="col-md-3"><label class="form-label">이메일</label><input type="email" name="email" value="{{ val('email') }}" class="form-control"></div>
+    </div>
+  </div>
+  <div class="card-footer bg-white d-flex gap-2">
+    <button class="btn btn-primary"><i class="bi bi-save"></i> 저장</button>
+    <a href="{{ url_for('admin.employee_detail', emp_id=emp.id) if emp else url_for('admin.employees') }}" class="btn btn-light">취소</a>
+  </div>
+</form>
+{% endblock %}

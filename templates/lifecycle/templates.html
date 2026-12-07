@@ -1,0 +1,37 @@
+{% extends 'base.html' %}
+{% block page_title %}체크리스트 템플릿{% endblock %}
+{% block content %}
+{% include 'lifecycle/_nav.html' %}
+<div class="d-flex flex-wrap gap-2 mb-3">
+  <a href="{{ url_for('lifecycle.template_form') }}" class="btn btn-primary btn-sm"><i class="bi bi-plus"></i> 템플릿 추가</a>
+  <a href="{{ url_for('lifecycle.templates', review=0 if review_only else 1) }}" class="btn btn-sm {{ 'btn-warning' if review_only else 'btn-outline-warning' }}"><i class="bi bi-exclamation-diamond"></i> 검토 필요만 보기</a>
+</div>
+{% for s in stages %}
+{% set rows = s.templates|selectattr('needs_review')|list if review_only else s.templates %}
+{% if rows %}
+<div class="card mb-3">
+  <div class="card-header"><span class="legend-dot" style="background: {{ s.color }}"></span> {{ s.order_no }}. {{ s.name_ko }}</div>
+  <div class="table-responsive">
+    <table class="table table-sm align-middle mb-0">
+      <thead><tr><th>항목</th><th>기준일 / 기한</th><th>기간</th><th>비자</th><th>필요 서류</th><th>관련 법령</th><th></th></tr></thead>
+      <tbody>
+      {% for t in rows %}
+        <tr class="{{ 'text-muted' if not t.is_active }} {{ 'row-imminent' if t.needs_review }}">
+          <td><b>{{ t.title }}</b>{% if t.needs_review %} <span class="badge text-bg-warning">검토 필요</span>{% endif %}{% if not t.is_active %} <span class="badge text-bg-secondary">비활성</span>{% endif %}
+            <div class="small-muted">{{ t.description }}</div></td>
+          <td class="nowrap small">{{ BASE_DATE_TYPES.get(t.base_date_type) }} {{ 'D' ~ t.offset_days if t.offset_days < 0 else ('D+' ~ t.offset_days) }}</td>
+          <td class="small">{{ t.duration_days }}일</td>
+          <td class="small">{{ t.visa_filter|join(', ') if t.visa_filter else '전체' }}</td>
+          <td>{% for d in t.required_docs or [] %}<span class="doc-chip">{{ d }}</span>{% endfor %}</td>
+          <td class="small">{% if t.law %}<a href="{{ url_for('laws.law_detail', law_id=t.law_id) }}">{{ t.law.full_name }}</a>{% else %}-{% endif %}</td>
+          <td class="nowrap"><a href="{{ url_for('lifecycle.template_form', tid=t.id) }}" class="btn btn-sm btn-outline-primary">수정</a>
+            {% if t.needs_review %}<form method="post" action="{{ url_for('lifecycle.template_reviewed', tid=t.id) }}" class="d-inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-sm btn-outline-success">검토 완료</button></form>{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+{% endfor %}
+{% endblock %}

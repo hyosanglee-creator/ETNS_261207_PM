@@ -1,0 +1,123 @@
+{% extends 'base.html' %}
+{% block page_title %}{{ _('법령') }}·규제{% endblock %}
+
+{% macro law_card(l) -%}
+{% set recent = l.amended_on and (today - l.amended_on).days <= 183 %}
+<a class="law-card {{ 'is-new' if l.id in new_ids }} {{ 'is-amended' if recent }}" href="{{ url_for('laws.law_detail', law_id=l.id) }}">
+  <div class="d-flex align-items-center gap-1 mb-1 flex-wrap">
+    {% if l.id in new_ids %}<span class="badge text-bg-danger">NEW</span>{% endif %}
+    {% if recent %}<span class="badge text-bg-warning"><i class="bi bi-arrow-repeat"></i> {{ l.amended_on|d }} 개정</span>
+    {% else %}<span class="badge text-bg-light border">시행 {{ l.enforced_on|d }}</span>{% endif %}
+    {% if l.deadline_rule %}<span class="ms-auto small text-danger-emphasis"><i class="bi bi-alarm"></i> {{ l.deadline_rule }}</span>{% endif %}
+  </div>
+  <div class="fw-semibold">{{ l.name }} <span class="text-primary">{{ l.article }}</span></div>
+  <div class="small text-truncate-2 text-body-secondary mt-1">{{ l.summary }}</div>
+  <div class="mt-2">
+    {% for k in l.keywords or [] %}<span class="doc-chip {{ 'chip-on' if k == kw }}">#{{ k }}</span>{% endfor %}
+    <span class="small-muted ms-1">비자: {{ (l.affected_visas or [])|join(', ') or '전체' }}</span>
+  </div>
+</a>
+{%- endmacro %}
+
+{% block content %}
+{% include 'laws/_nav.html' %}
+{% set a = args %}
+{% set base_args = a.to_dict() %}
+
+<form class="card card-body mb-3 search-hero">
+  <input type="hidden" name="view" value="{{ view }}">
+  {% if kw %}<input type="hidden" name="kw" value="{{ kw }}">{% endif %}
+  <div class="input-group input-group-lg">
+    <span class="input-group-text bg-white"><i class="bi bi-search"></i></span>
+    <input name="q" value="{{ a.get('q', '') }}" class="form-control" placeholder="법령명·조항·내용 검색 (예: 체류기간, 신고)">
+    <button class="btn btn-primary px-4">검색</button>
+  </div>
+  <div class="d-flex flex-wrap align-items-center gap-2 mt-2">
+    <button class="btn btn-sm btn-link px-0" type="button" data-bs-toggle="collapse" data-bs-target="#moreFilters"><i class="bi bi-sliders"></i> 상세 조건</button>
+    {% if a.get('q') or a.get('name') or a.get('visa') or kw %}<a href="{{ url_for('laws.laws', view=view) }}" class="btn btn-sm btn-light"><i class="bi bi-x"></i> 조건 지우기</a>{% endif %}
+    <a href="{{ url_for('laws.law_form') }}" class="btn btn-sm btn-outline-primary ms-auto"><i class="bi bi-plus"></i> 법령 등록</a>
+  </div>
+  <div class="collapse {{ 'show' if a.get('name') or a.get('visa') }}" id="moreFilters">
+    <div class="row g-2 mt-1">
+      <div class="col-6 col-md-4"><label class="form-label small mb-1">법령</label><select name="name" class="form-select form-select-sm"><option value="">전체</option>{% for n in names %}<option {{ 'selected' if a.get('name') == n }}>{{ n }}</option>{% endfor %}</select></div>
+      <div class="col-6 col-md-3"><label class="form-label small mb-1">영향 비자</label><select name="visa" class="form-select form-select-sm"><option value="">전체</option>{% for v in visas %}<option {{ 'selected' if a.get('visa') == v }}>{{ v }}</option>{% endfor %}</select></div>
+    </div>
+  </div>
+</form>
+
+<div class="row g-2 mb-3">
+  <div class="col-6 col-md-3"><div class="mini-stat"><div class="lbl">법령·규제</div><div class="num">{{ stats.total }}</div></div></div>
+  <div class="col-6 col-md-3"><div class="mini-stat"><div class="lbl">최근 6개월 개정</div><div class="num text-warning">{{ stats.recent }}</div></div></div>
+  <div class="col-6 col-md-3"><div class="mini-stat"><div class="lbl">새 알림 (미확인)</div><div class="num text-danger">{{ stats.new }}</div></div></div>
+  <div class="col-6 col-md-3"><a class="mini-stat d-block" href="{{ url_for('laws.review') }}"><div class="lbl">검토 필요 업무 <i class="bi bi-chevron-right"></i></div><div class="num text-danger">{{ stats.review }}</div></a></div>
+</div>
+
+<div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+  <div class="btn-group view-switch" role="group">
+    {% set _ = base_args.update({'view': 'period'}) %}
+    <a href="{{ url_for('laws.laws', **base_args) }}" class="btn {{ 'btn-dark' if view == 'period' else 'btn-outline-dark' }}"><i class="bi bi-calendar3"></i> 6개월 단위 (개정·시행)</a>
+    {% set _ = base_args.update({'view': 'keyword'}) %}
+    <a href="{{ url_for('laws.laws', **base_args) }}" class="btn {{ 'btn-dark' if view == 'keyword' else 'btn-outline-dark' }}"><i class="bi bi-tags"></i> 키워드별</a>
+  </div>
+  <form method="post" action="{{ url_for('laws.collect') }}" class="ms-auto"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-sm btn-outline-secondary"><i class="bi bi-cloud-download"></i> 법령정보센터에서 개정 확인</button></form>
+</div>
+
+{% set ka = a.to_dict() %}{% set _ = ka.pop('kw', None) %}
+<div class="kw-cloud mb-3">
+  <a href="{{ url_for('laws.laws', **ka) }}" class="kw-chip {{ 'on' if not kw }}">전체</a>
+  {% for k, items in all_keywords %}
+    {% set _ = ka.update({'kw': k}) %}
+    <a href="{{ url_for('laws.laws', **ka) }}" class="kw-chip {{ 'on' if kw == k }}">#{{ k }} <span class="cnt">{{ items|length }}</span></a>
+  {% endfor %}
+</div>
+
+{% if not laws %}
+  <div class="card card-body text-center text-muted py-5">법령이 없습니다.</div>
+{% elif view == 'period' %}
+  {% for g in periods %}
+  <section class="period-block">
+    <div class="period-head {{ 'current' if g.current }}">
+      <div class="period-dot"></div>
+      <div><div class="fw-bold">{{ g.label }} {% if g.current %}<span class="badge text-bg-primary">이번 반기</span>{% endif %}</div>
+        <div class="small-muted">{{ g.range }} · {{ g['items']|length }}건</div></div>
+    </div>
+    <div class="period-body">
+      {% if g.key == 'older' %}
+        <button class="btn btn-sm btn-light mb-2" data-bs-toggle="collapse" data-bs-target="#older"><i class="bi bi-chevron-down"></i> 펼치기 ({{ g['items']|length }}건)</button>
+        <div class="collapse {{ 'show' if kw or a.get('q') }}" id="older"><div class="row g-2">
+          {% for l in g['items'] %}<div class="col-md-6 col-xxl-4">{{ law_card(l) }}</div>{% endfor %}
+        </div></div>
+      {% else %}
+        <div class="row g-2">{% for l in g['items'] %}<div class="col-md-6 col-xxl-4">{{ law_card(l) }}</div>{% endfor %}</div>
+      {% endif %}
+    </div>
+  </section>
+  {% endfor %}
+{% else %}
+  <div class="row g-3">
+  {% for k, items in keywords %}
+    <div class="col-lg-6">
+      <div class="card h-100 kw-group">
+        {% set _ = ka.update({'kw': k}) %}
+        <div class="card-header d-flex align-items-center"><span class="kw-title">#{{ k }}</span><span class="badge text-bg-light border ms-2">{{ items|length }}건</span>
+          <a href="{{ url_for('laws.laws', **ka) }}" class="ms-auto small fw-normal">이 키워드만 보기 <i class="bi bi-chevron-right"></i></a></div>
+        <div class="list-group list-group-flush">
+          {% for l in items %}
+          {% set recent = l.amended_on and (today - l.amended_on).days <= 183 %}
+          <a class="list-group-item list-group-item-action" href="{{ url_for('laws.law_detail', law_id=l.id) }}">
+            <div class="d-flex gap-2 align-items-center">
+              <span class="fw-semibold">{{ l.name }} {{ l.article }}</span>
+              {% if l.id in new_ids %}<span class="badge text-bg-danger">NEW</span>{% endif %}
+              {% if recent %}<span class="badge text-bg-warning">{{ l.amended_on|d }} 개정</span>{% endif %}
+            </div>
+            <div class="small-muted text-truncate">{{ l.deadline_rule or l.summary }}</div>
+          </a>
+          {% endfor %}
+        </div>
+      </div>
+    </div>
+  {% endfor %}
+  </div>
+{% endif %}
+<div class="small text-muted mt-3"><i class="bi bi-info-circle"></i> 샘플 법령 요약은 시연용입니다. 실제 업무에는 국가법령정보센터의 현행 법령 원문을 확인하세요.</div>
+{% endblock %}

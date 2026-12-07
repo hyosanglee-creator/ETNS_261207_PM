@@ -1,0 +1,29 @@
+{% extends 'base.html' %}
+{% block page_title %}플레이북 (상황별 해결 방안){% endblock %}
+{% block content %}
+{% include 'laws/_nav.html' %}
+<div class="mb-3"><a href="{{ url_for('laws.playbook_form') }}" class="btn btn-sm btn-primary"><i class="bi bi-plus"></i> 플레이북 추가</a></div>
+<div class="row g-3">
+{% for p in playbooks %}
+  <div class="col-lg-6">
+    <div class="card h-100">
+      <div class="card-header d-flex justify-content-between align-items-center">
+        <span>{{ p.title }} {% if p.needs_review %}<span class="badge text-bg-warning">검토 필요</span>{% endif %}</span>
+        <span class="badge text-bg-light border">{{ SITUATION_TYPES.get(p.situation_type, p.situation_type) }}</span>
+      </div>
+      <div class="card-body">
+        <p class="small text-muted">{{ p.summary }}</p>
+        <ol class="small ps-3">{% for s in p.steps %}<li>{{ s.title }} <span class="text-muted">(D+{{ s.offset_days }}, {{ s.duration_days }}일)</span></li>{% endfor %}</ol>
+        <div class="small"><b>관련 법령</b>: {{ p.laws|map(attribute='full_name')|join(', ') or '-' }}</div>
+        <div class="small"><b>연락 기관</b>: {{ p.contacts|map(attribute='name')|join(', ') or '-' }}</div>
+      </div>
+      <div class="card-footer bg-white d-flex gap-2">
+        <a href="{{ url_for('laws.playbook_form', pb_id=p.id) }}" class="btn btn-sm btn-outline-primary">수정</a>
+        {% if p.needs_review %}<form method="post" action="{{ url_for('laws.playbook_reviewed', pb_id=p.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-sm btn-outline-success">검토 완료</button></form>{% endif %}
+        <a href="{{ url_for('laws.situation_new', situation_type=p.situation_type) }}" class="btn btn-sm btn-outline-danger ms-auto">이 상황으로 대응 시작</a>
+      </div>
+    </div>
+  </div>
+{% endfor %}
+</div>
+{% endblock %}

@@ -1,0 +1,28 @@
+{% extends 'base.html' %}
+{% block page_title %}직원 {{ _('문의') }}{% endblock %}
+{% block content %}
+<ul class="nav nav-pills mb-3">
+  {% for code, label in [('open', '미답변'), ('answered', '답변 완료'), ('all', '전체')] %}
+  <li class="nav-item"><a class="nav-link {{ 'active' if status == code }}" href="{{ url_for('admin.inquiries', status=code) }}">{{ label }}</a></li>
+  {% endfor %}
+</ul>
+{% for q in items %}
+<div class="card mb-3" id="inq{{ q.id }}">
+  <div class="card-header d-flex flex-wrap gap-2 justify-content-between">
+    <span>{% if q.status == 'open' %}<span class="badge text-bg-warning">미답변</span>{% else %}<span class="badge st-done">답변 완료</span>{% endif %} {{ q.subject }}</span>
+    <span class="small text-muted"><a href="{{ url_for('admin.employee_detail', emp_id=q.employee_id) }}">{{ q.employee.name_ko }}</a> ({{ q.employee.nationality }}, {{ q.employee.language }}) · {{ q.created_at|dt }} · 담당 {{ q.manager.display_name if q.manager else '-' }}</span>
+  </div>
+  <div class="card-body">
+    <p class="mb-2" style="white-space: pre-line">{{ q.content }}</p>
+    {% if q.answer %}<div class="alert alert-success small mb-2"><i class="bi bi-reply"></i> {{ q.answer }} <span class="text-muted">({{ q.answered_at|dt }})</span></div>{% endif %}
+    <form method="post" action="{{ url_for('admin.inquiry_answer', inq_id=q.id) }}" class="d-flex gap-2">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <textarea name="answer" class="form-control form-control-sm" rows="2" placeholder="답변 입력">{{ q.answer or '' }}</textarea>
+      <button class="btn btn-sm btn-primary text-nowrap">{{ '답변 수정' if q.answer else '답변 등록' }}</button>
+    </form>
+  </div>
+</div>
+{% else %}
+<div class="card card-body text-center text-muted">문의가 없습니다.</div>
+{% endfor %}
+{% endblock %}

@@ -1,0 +1,47 @@
+{% extends 'base.html' %}
+{% block page_title %}{{ law.full_name }}{% endblock %}
+{% block content %}
+{% include 'laws/_nav.html' %}
+<div class="row g-3">
+  <div class="col-lg-7">
+    <div class="card">
+      <div class="card-body">
+        <h2 class="h5">{{ law.name }} <small class="text-muted">{{ law.article }}</small></h2>
+        <p style="white-space: pre-line">{{ law.summary }}</p>
+        {% if law.deadline_rule %}<div class="alert alert-warning py-2"><i class="bi bi-alarm"></i> 법정 기한: <b>{{ law.deadline_rule }}</b></div>{% endif %}
+        <dl class="row small mb-0">
+          <dt class="col-3">시행일</dt><dd class="col-9">{{ law.enforced_on|d }}</dd>
+          <dt class="col-3">개정일</dt><dd class="col-9">{{ law.amended_on|d }}</dd>
+          <dt class="col-3">영향 비자</dt><dd class="col-9">{{ (law.affected_visas or [])|join(', ') or '전체' }}</dd>
+          <dt class="col-3">영향 단계·상황</dt><dd class="col-9">{% for c in law.affected_stages or [] %}<span class="doc-chip">{{ scopes.get(c, c) }}</span>{% endfor %}</dd>
+          <dt class="col-3">출처</dt><dd class="col-9">{% if law.source_url %}<a href="{{ law.source_url }}" target="_blank" rel="noopener">{{ law.source_url }}</a>{% else %}-{% endif %}</dd>
+        </dl>
+      </div>
+      <div class="card-footer bg-white"><a href="{{ url_for('laws.law_form', law_id=law.id) }}" class="btn btn-sm btn-primary"><i class="bi bi-pencil"></i> 수정·개정 반영</a></div>
+    </div>
+  </div>
+  <div class="col-lg-5">
+    <div class="card mb-3">
+      <div class="card-header">영향받는 체크리스트 템플릿 ({{ tpls|length }})</div>
+      <ul class="list-group list-group-flush">
+        {% for t in tpls %}<li class="list-group-item d-flex justify-content-between"><span><a href="{{ url_for('lifecycle.template_form', tid=t.id) }}">{{ t.title }}</a><div class="small-muted">{{ t.stage.name_ko }}</div></span>{% if t.needs_review %}<span class="badge text-bg-warning align-self-center">검토 필요</span>{% endif %}</li>
+        {% else %}<li class="list-group-item small text-muted">없음</li>{% endfor %}
+      </ul>
+    </div>
+    <div class="card mb-3">
+      <div class="card-header">영향받는 플레이북 ({{ pbs|length }})</div>
+      <ul class="list-group list-group-flush">
+        {% for p in pbs %}<li class="list-group-item d-flex justify-content-between"><a href="{{ url_for('laws.playbook_form', pb_id=p.id) }}">{{ p.title }}</a>{% if p.needs_review %}<span class="badge text-bg-warning">검토 필요</span>{% endif %}</li>
+        {% else %}<li class="list-group-item small text-muted">없음</li>{% endfor %}
+      </ul>
+    </div>
+    <div class="card">
+      <div class="card-header">관련 사례 ({{ cases|length }})</div>
+      <ul class="list-group list-group-flush">
+        {% for c in cases %}<li class="list-group-item"><a href="{{ url_for('cases.detail', case_id=c.id) }}">{{ c.title }}</a></li>
+        {% else %}<li class="list-group-item small text-muted">없음</li>{% endfor %}
+      </ul>
+    </div>
+  </div>
+</div>
+{% endblock %}

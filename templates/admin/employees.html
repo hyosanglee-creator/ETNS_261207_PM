@@ -1,0 +1,60 @@
+{% extends 'base.html' %}
+{% from 'macros.html' import visa_badge, progress_bar, pager with context %}
+{% block page_title %}{{ _('조직원') }}{% endblock %}
+{% block content %}
+{% set a = request.args %}
+{% macro sort_link(key, label) -%}
+  {% set args = a.to_dict() %}{% set cur = a.get('sort') == key %}
+  {% set _ = args.update({'sort': key, 'dir': 'desc' if cur and a.get('dir') != 'desc' else 'asc', 'page': 1}) %}
+  <a href="{{ url_for('admin.employees', **args) }}" class="text-reset">{{ label }}{% if cur %} <i class="bi bi-caret-{{ 'down' if a.get('dir') == 'desc' else 'up' }}-fill"></i>{% endif %}</a>
+{%- endmacro %}
+
+<div class="d-flex flex-wrap gap-2 mb-3">
+  <a href="{{ url_for('admin.employee_new') }}" class="btn btn-primary"><i class="bi bi-person-plus"></i> 직원 등록</a>
+  <a href="{{ url_for('admin.employees_import') }}" class="btn btn-outline-secondary"><i class="bi bi-upload"></i> CSV 일괄 등록</a>
+  <a href="{{ url_for('admin.employees_export', **a.to_dict()) }}" class="btn btn-outline-secondary"><i class="bi bi-download"></i> CSV 내보내기</a>
+</div>
+
+<form class="card card-body mb-3 filter-bar">
+  <div class="row g-2 align-items-end">
+    <div class="col-12 col-md-3"><label class="form-label small mb-1">검색</label><input name="q" value="{{ a.get('q', '') }}" class="form-control form-control-sm" placeholder="이름·영문·사번"></div>
+    <div class="col-6 col-md"><label class="form-label small mb-1">국적</label><select name="nationality" class="form-select form-select-sm"><option value="">전체</option>{% for n in opts.nationalities %}<option {{ 'selected' if a.get('nationality') == n }}>{{ n }}</option>{% endfor %}</select></div>
+    <div class="col-6 col-md"><label class="form-label small mb-1">비자</label><select name="visa_type" class="form-select form-select-sm"><option value="">전체</option>{% for v in opts.visas %}<option {{ 'selected' if a.get('visa_type') == v }}>{{ v }}</option>{% endfor %}</select></div>
+    <div class="col-6 col-md"><label class="form-label small mb-1">부서</label><select name="department" class="form-select form-select-sm"><option value="">전체</option>{% for d in opts.departments %}<option {{ 'selected' if a.get('department') == d }}>{{ d }}</option>{% endfor %}</select></div>
+    <div class="col-6 col-md"><label class="form-label small mb-1">단계</label><select name="stage" class="form-select form-select-sm"><option value="">전체</option>{% for s in opts.stages %}<option value="{{ s.id }}" {{ 'selected' if a.get('stage') == s.id|string }}>{{ s.name_ko }}</option>{% endfor %}</select></div>
+    <div class="col-6 col-md"><label class="form-label small mb-1">담당자</label><select name="manager" class="form-select form-select-sm"><option value="">전체</option>{% for m in opts.managers %}<option value="{{ m.id }}" {{ 'selected' if a.get('manager') == m.id|string }}>{{ m.display_name }}</option>{% endfor %}</select></div>
+    <div class="col-6 col-md-auto"><div class="form-check mb-1"><input class="form-check-input" type="checkbox" name="inactive" value="1" id="inact" {{ 'checked' if a.get('inactive') == '1' }}><label class="form-check-label small" for="inact">비활성 포함</label></div></div>
+    <div class="col-12 col-md-auto d-flex gap-1"><button class="btn btn-sm btn-primary"><i class="bi bi-search"></i> 검색</button><a href="{{ url_for('admin.employees') }}" class="btn btn-sm btn-light">초기화</a></div>
+  </div>
+</form>
+
+<div class="card">
+  <div class="card-header small text-muted">총 {{ pagination.total }}명</div>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0">
+      <thead><tr>
+        <th>{{ sort_link('emp_no', '사번') }}</th><th>{{ sort_link('name', '이름') }}</th><th>{{ sort_link('nationality', '국적') }}</th>
+        <th>{{ sort_link('dept', '부서/직급') }}</th><th>비자</th><th>{{ sort_link('visa', '비자 만료') }}</th>
+        <th>{{ sort_link('stage', '현재 단계') }}</th><th style="min-width:110px">단계 진행률</th><th>{{ sort_link('hire', '입사일') }}</th><th>담당</th>
+      </tr></thead>
+      <tbody>
+      {% for e in pagination.items %}
+        <tr class="{{ 'text-muted' if not e.is_active }}">
+          <td>{{ e.emp_no }}</td>
+          <td><a href="{{ url_for('admin.employee_detail', emp_id=e.id) }}" class="fw-semibold">{{ e.name_ko }}</a>
+            {% if not e.is_active %}<span class="badge text-bg-secondary">비활성</span>{% endif %}<div class="small-muted">{{ e.name_en }}</div></td>
+          <td>{{ e.nationality }}</td><td>{{ e.department }}<div class="small-muted">{{ e.position }}</div></td>
+          <td><span class="badge text-bg-light border">{{ e.visa_type }}</span></td>
+          <td class="nowrap">{{ e.visa_expiry|d }} {{ visa_badge(e.visa_expiry) }}</td>
+          <td><span class="badge" style="background: {{ e.stage.color if e.stage else '#999' }}">{{ e.stage.name_ko if e.stage else '-' }}</span></td>
+          <td>{{ progress_bar(progress[e.id]) }}<div class="small-muted">{{ progress[e.id] }}%</div></td>
+          <td class="nowrap">{{ e.hire_date|d }}</td>
+          <td class="small nowrap">{{ e.manager.display_name if e.manager else '-' }}</td>
+        </tr>
+      {% else %}<tr><td colspan="10" class="text-center text-muted py-5">조건에 맞는 직원이 없습니다.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{{ pager(pagination, 'admin.employees') }}
+{% endblock %}

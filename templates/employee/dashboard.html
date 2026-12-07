@@ -1,0 +1,70 @@
+{% extends 'base.html' %}
+{% from 'macros.html' import status_badge, visa_badge, progress_bar, stage_steps with context %}
+{% block page_title %}{{ _('대시보드') }}{% endblock %}
+{% block content %}
+<div class="card mb-3"><div class="card-body">
+  <div class="d-flex flex-wrap justify-content-between gap-2 mb-3">
+    <div><div class="small text-muted">{{ _('내 현재 단계') }}</div><div class="fs-4 fw-bold">{{ emp.stage.label(lang) if emp.stage else '-' }}</div></div>
+    <div class="text-end"><div class="small text-muted">{{ _('비자 만료') }} ({{ emp.visa_type }})</div><div class="fs-5">{{ emp.visa_expiry|d }} {{ visa_badge(emp.visa_expiry) }}</div></div>
+  </div>
+  {{ stage_steps(stages, emp.current_stage_id) }}
+</div></div>
+
+<div class="row g-3">
+  <div class="col-md-4">
+    <div class="card h-100"><div class="card-header">{{ _('체크리스트 진행률') }}</div>
+      <div class="card-body text-center">
+        <div style="max-width: 180px; margin: auto"><canvas id="progressChart"></canvas></div>
+        <div class="mt-2 fs-5 fw-bold">{{ pct }}%</div><div class="small text-muted">{{ done }} / {{ total }}</div>
+        <a href="{{ url_for('employee.checklist') }}" class="btn btn-sm btn-outline-primary mt-2">{{ _('내 체크리스트') }}</a>
+      </div></div>
+  </div>
+  <div class="col-md-8">
+    <div class="card h-100"><div class="card-header"><i class="bi bi-alarm"></i> {{ _('다가오는 기한') }} (14{{ _('일') if lang == 'ko' else ' days' }})</div>
+      <div class="card-body p-0">
+        <table class="table table-sm align-middle mb-0">
+          <thead><tr><th>{{ _('기한') }}</th><th>{{ _('항목') }}</th><th>{{ _('상태') }}</th></tr></thead>
+          <tbody>
+          {% for i in upcoming %}
+            <tr class="{{ 'row-overdue' if i.display_status == 'overdue' else ('row-imminent' if i.display_status == 'imminent') }}">
+              <td class="nowrap">{{ i.due_date|d }} <span class="small text-muted">{{ dday(i.due_date) }}</span></td><td>{{ i.title }}</td><td>{{ status_badge(i.display_status) }}</td></tr>
+          {% else %}<tr><td colspan="3" class="text-center text-muted py-4">{{ _('다가오는 기한이 없습니다.') }}</td></tr>{% endfor %}
+          </tbody>
+        </table>
+      </div></div>
+  </div>
+  <div class="col-md-7">
+    <div class="card h-100"><div class="card-header"><i class="bi bi-file-earmark-arrow-up"></i> {{ _('제출할 서류') }}</div>
+      <div class="card-body p-0">
+        <ul class="list-group list-group-flush">
+        {% for item, doc in docs_needed[:12] %}
+          <li class="list-group-item d-flex justify-content-between align-items-center gap-2">
+            <span><b>{{ doc }}</b><div class="small-muted">{{ item.title }} · {{ _('기한') }} {{ item.due_date|d }}</div></span>
+            <a href="{{ url_for('employee.checklist') }}#item{{ item.id }}" class="btn btn-sm btn-outline-primary text-nowrap"><i class="bi bi-upload"></i> {{ _('업로드') }}</a>
+          </li>
+        {% else %}<li class="list-group-item text-muted">{{ _('제출할 서류가 없습니다.') }}</li>{% endfor %}
+        </ul>
+      </div></div>
+  </div>
+  <div class="col-md-5">
+    <div class="card h-100"><div class="card-header d-flex justify-content-between"><span><i class="bi bi-chat-dots"></i> {{ _('문의') }}</span><a href="{{ url_for('employee.inquiries') }}" class="small">{{ _('문의 남기기') }}</a></div>
+      <div class="card-body">
+        <div class="small text-muted mb-2">{{ _('담당 관리자') }}: <b>{{ emp.manager.display_name if emp.manager else '-' }}</b></div>
+        {% for q in answered %}<div class="border-start border-success border-3 ps-2 mb-2 small"><b>{{ q.subject }}</b><br>{{ q.answer }}</div>
+        {% else %}<p class="small text-muted mb-0">{{ _('답변 대기') }} / -</p>{% endfor %}
+      </div></div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script>
+if (typeof Chart !== "undefined") {
+  new Chart(document.getElementById("progressChart"), {
+    type: "doughnut",
+    data: { datasets: [{ data: [{{ done }}, {{ total - done }}], backgroundColor: ["#198754", "#e9ecef"], borderWidth: 0 }] },
+    options: { cutout: "72%", plugins: { tooltip: { enabled: false } } }
+  });
+}
+</script>
+{% endblock %}

@@ -1,0 +1,100 @@
+{% macro status_badge(s) -%}
+<span class="badge st-{{ s }}">{{ status_label(s) }}</span>
+{%- endmacro %}
+
+{% macro visa_badge(d) -%}
+{% if d %}{% set n = (d - today).days %}
+<span class="badge visa-{{ visa_level(n) }}" title="{{ d|d }}">{{ dday(d) }}</span>
+{% endif %}
+{%- endmacro %}
+
+{% macro progress_bar(pct, height=8) -%}
+<div class="progress" style="height: {{ height }}px" role="progressbar" aria-valuenow="{{ pct }}" aria-valuemin="0" aria-valuemax="100">
+  <div class="progress-bar {{ 'bg-success' if pct >= 100 else 'bg-primary' }}" style="width: {{ pct }}%"></div>
+</div>
+{%- endmacro %}
+
+{% macro pager(p, endpoint) -%}
+{% if p.pages > 1 %}
+<nav><ul class="pagination pagination-sm justify-content-center mt-3">
+  {% set args = request.args.to_dict() %}
+  {% if p.has_prev %}{% set _ = args.update({'page': p.prev_num}) %}<li class="page-item"><a class="page-link" href="{{ url_for(endpoint, **args) }}">&laquo;</a></li>{% endif %}
+  {% for n in p.iter_pages(left_edge=1, right_edge=1, left_current=2, right_current=2) %}
+    {% if n %}{% set _ = args.update({'page': n}) %}
+      <li class="page-item {{ 'active' if n == p.page }}"><a class="page-link" href="{{ url_for(endpoint, **args) }}">{{ n }}</a></li>
+    {% else %}<li class="page-item disabled"><span class="page-link">…</span></li>{% endif %}
+  {% endfor %}
+  {% if p.has_next %}{% set _ = args.update({'page': p.next_num}) %}<li class="page-item"><a class="page-link" href="{{ url_for(endpoint, **args) }}">&raquo;</a></li>{% endif %}
+</ul></nav>
+{% endif %}
+{%- endmacro %}
+
+{% macro source_badge(src) -%}
+{% set m = {'manual': ('수동', 'bg-primary-subtle text-primary-emphasis'), 'esrm': ('ESRM', 'bg-info-subtle text-info-emphasis'),
+            'system': ('시스템', 'bg-secondary-subtle text-secondary-emphasis'), 'scheduler': ('스케줄러', 'bg-secondary-subtle text-secondary-emphasis')} %}
+{% set v = m.get(src, (src, 'bg-light text-dark')) %}
+<span class="badge {{ v[1] }}">{{ v[0] }}</span>
+{%- endmacro %}
+
+{% macro action_icon(action) -%}
+{% set m = {'create': 'bi-plus-circle text-success', 'update': 'bi-pencil text-primary', 'status_change': 'bi-check2-circle text-success',
+            'stage_change': 'bi-signpost-split text-warning', 'delete': 'bi-trash text-danger', 'deactivate': 'bi-person-x text-danger',
+            'login': 'bi-box-arrow-in-right text-secondary', 'login_failed': 'bi-exclamation-octagon text-danger',
+            'document_upload': 'bi-paperclip text-info', 'inquiry': 'bi-chat-dots text-info', 'esrm_sync': 'bi-arrow-left-right text-info',
+            'situation': 'bi-life-preserver text-danger', 'situation_apply': 'bi-diagram-3 text-primary', 'law_amended': 'bi-bank text-warning'} %}
+<i class="bi {{ m.get(action, 'bi-dot text-secondary') }}"></i>
+{%- endmacro %}
+
+{% macro timeline(logs, show_employee=false) -%}
+{% if logs %}
+<ul class="timeline">
+  {% set ns = namespace(day=None) %}
+  {% for l in logs %}
+    {% set day = l.created_at.strftime('%Y-%m-%d') %}
+    {% if day != ns.day %}{% set ns.day = day %}<li class="tl-day">{{ day }}</li>{% endif %}
+    <li class="tl-item">
+      <span class="tl-icon">{{ action_icon(l.action) }}</span>
+      <div class="tl-body">
+        <div class="small text-muted">{{ l.created_at.strftime('%H:%M') }} · {{ l.actor_name or '-' }} {{ source_badge(l.source) }}
+          {% if show_employee and l.employee %} · <a href="{{ url_for('admin.employee_detail', emp_id=l.employee_id) }}">{{ l.employee.name_ko }}</a>{% endif %}</div>
+        <div>{{ l.description or (l.action ~ ' ' ~ (l.field_name or '')) }}</div>
+      </div>
+    </li>
+  {% endfor %}
+</ul>
+{% else %}
+<p class="text-muted small mb-0">이력이 없습니다.</p>
+{% endif %}
+{%- endmacro %}
+
+{% macro stage_steps(stages, current_id) -%}
+<div class="stage-steps">
+  {% set ns = namespace(passed=true) %}
+  {% for s in stages %}
+    {% if s.id == current_id %}{% set cls = 'current' %}{% set ns.passed = false %}{% elif ns.passed %}{% set cls = 'passed' %}{% else %}{% set cls = '' %}{% endif %}
+    <div class="stage-step {{ cls }}" style="--stage-color: {{ s.color }}"><span class="dot">{{ loop.index }}</span><span class="lbl">{{ s.label(lang) }}</span></div>
+  {% endfor %}
+</div>
+{%- endmacro %}
+
+{% macro priority_badge(i) -%}
+{% set p = i.priority_level %}
+{% if p %}<span class="badge pr-{{ p }}" title="{{ '수동 지정' if i.priority else '자동 계산' }}">{% if p == 'urgent' %}<i class="bi bi-lightning-charge-fill"></i> {% endif %}{{ _(PRIORITY_LABELS[p]) }}</span>{% endif %}
+{%- endmacro %}
+
+{% macro dday_badge(d, done=false) -%}
+{% if d and not done %}{% set n = (d - today).days %}
+<span class="badge dday {{ 'dday-over' if n < 0 else ('dday-soon' if n <= 3 else ('dday-week' if n <= 7 else 'dday-ok')) }}">{{ dday(d) }}</span>
+{% elif done %}<span class="badge dday dday-done"><i class="bi bi-check-lg"></i></span>{% endif %}
+{%- endmacro %}
+
+{% macro visa_rule_note(i) -%}
+{% set vd = i.visa_deadline %}
+{% if vd and i.status != 'done' %}<span class="badge text-bg-light border border-danger-subtle text-danger-emphasis" title="비자 업무는 만료일 최소 {{ VISA_LEAD_DAYS }}일 전까지 처리"><i class="bi bi-passport"></i> 비자 처리 기준 {{ vd|d }} ({{ dday(vd) }})</span>{% endif %}
+{%- endmacro %}
+
+{% macro notif_icon(kind) -%}
+{% set m = {'case_new': ('bi-journal-plus', 'ni-case', '새 사례'), 'case_updated': ('bi-journal-text', 'ni-case', '사례 수정'),
+            'law_amended': ('bi-bank', 'ni-law', '법령 개정'), 'law_new': ('bi-bank', 'ni-law', '새 법령')} %}
+{% set v = m.get(kind, ('bi-bell', '', '')) %}<span class="notif-icon {{ v[1] }}" title="{{ v[2] }}"><i class="bi {{ v[0] }}"></i></span>
+{%- endmacro %}

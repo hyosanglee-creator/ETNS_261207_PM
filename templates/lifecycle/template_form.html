@@ -1,0 +1,25 @@
+{% extends 'base.html' %}
+{% block page_title %}체크리스트 템플릿 {{ '수정' if tpl else '추가' }}{% endblock %}
+{% block content %}
+{% include 'lifecycle/_nav.html' %}
+<form method="post" class="card" style="max-width: 900px">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="card-body row g-3">
+    {% if tpl and tpl.needs_review %}<div class="col-12"><div class="alert alert-warning small py-2 mb-0">관련 법령이 개정되어 검토가 필요합니다. 내용을 확인한 뒤 목록에서 '검토 완료'를 눌러 주세요.</div></div>{% endif %}
+    <div class="col-md-4"><label class="form-label">단계 *</label><select name="stage_id" class="form-select">{% for s in stages %}<option value="{{ s.id }}" {{ 'selected' if tpl and tpl.stage_id == s.id }}>{{ s.order_no }}. {{ s.name_ko }}</option>{% endfor %}</select></div>
+    <div class="col-md-6"><label class="form-label">항목명 *</label><input name="title" value="{{ tpl.title if tpl else '' }}" class="form-control" required></div>
+    <div class="col-md-2"><label class="form-label">순서</label><input name="order_no" type="number" value="{{ tpl.order_no if tpl else 1 }}" class="form-control"></div>
+    <div class="col-12"><label class="form-label">설명 / 처리 방법</label><textarea name="description" class="form-control" rows="2">{{ tpl.description if tpl else '' }}</textarea></div>
+    <div class="col-md-4"><label class="form-label">기준일</label><select name="base_date_type" class="form-select">{% for k, v in base_types.items() %}<option value="{{ k }}" {{ 'selected' if tpl and tpl.base_date_type == k }}>{{ v }}</option>{% endfor %}</select></div>
+    <div class="col-md-4"><label class="form-label">기준일 대비 기한 (일)</label><input name="offset_days" type="number" value="{{ tpl.offset_days if tpl else 7 }}" class="form-control"><div class="form-text">음수 = 기준일 전(D-n), 양수 = 기준일 후(D+n)</div></div>
+    <div class="col-md-4"><label class="form-label">간트 업무 기간 (일)</label><input name="duration_days" type="number" min="1" value="{{ tpl.duration_days if tpl else 7 }}" class="form-control"></div>
+    <div class="col-md-8"><label class="form-label">필요 서류 (쉼표로 구분)</label><input name="required_docs" value="{{ (tpl.required_docs or [])|join(', ') if tpl else '' }}" class="form-control"></div>
+    <div class="col-md-4"><label class="form-label">관련 법령</label><select name="law_id" class="form-select"><option value="">없음</option>{% for l in laws %}<option value="{{ l.id }}" {{ 'selected' if tpl and tpl.law_id == l.id }}>{{ l.full_name }}</option>{% endfor %}</select></div>
+    <div class="col-md-8"><label class="form-label">처리 방법 바로가기 URL</label><input name="guide_url" value="{{ tpl.guide_url or '' if tpl else '' }}" class="form-control" placeholder="https://www.hikorea.go.kr"></div>
+    <div class="col-md-4"><label class="form-label">적용 비자 (비우면 전체)</label>
+      <div class="d-flex flex-wrap gap-2">{% for v in visas %}<div class="form-check"><input class="form-check-input" type="checkbox" name="visa_filter" value="{{ v }}" id="vf{{ loop.index }}" {{ 'checked' if tpl and v in (tpl.visa_filter or []) }}><label class="form-check-label small" for="vf{{ loop.index }}">{{ v }}</label></div>{% endfor %}</div></div>
+    <div class="col-12"><div class="form-check"><input class="form-check-input" type="checkbox" name="is_active" value="1" id="act" {{ 'checked' if not tpl or tpl.is_active }}><label class="form-check-label" for="act">사용</label></div></div>
+  </div>
+  <div class="card-footer bg-white"><button class="btn btn-primary">저장</button> <a href="{{ url_for('lifecycle.templates') }}" class="btn btn-light">취소</a></div>
+</form>
+{% endblock %}

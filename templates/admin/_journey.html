@@ -1,0 +1,111 @@
+{% from 'macros.html' import visa_badge, priority_badge, dday_badge, visa_rule_note with context %}
+{% set emp = j.emp %}{% set sm = j.summary %}
+<div class="journey" data-emp="{{ emp.id }}" data-urgent="{{ sm.urgent }}" data-pct="{{ sm.pct }}" data-stage="{{ j.view_stage.id if j.view_stage }}">
+
+  {# ---------- 직원 헤더 ---------- #}
+  <div class="card mb-3"><div class="card-body">
+    <div class="d-flex flex-wrap align-items-center gap-3">
+      <span class="avatar avatar-lg" style="background: {{ emp.stage.color if emp.stage else '#6c757d' }}">{{ emp.name_ko[:1] }}</span>
+      <div class="flex-grow-1 min-w-0">
+        <div class="d-flex flex-wrap align-items-center gap-2">
+          <h5 class="mb-0">{{ emp.name_ko }}</h5><span class="text-muted">{{ emp.name_en }}</span>
+          <span class="badge text-bg-light border">{{ emp.emp_no }}</span>
+        </div>
+        <div class="small text-muted">{{ emp.nationality }} · {{ emp.department or '-' }} {{ emp.position or '' }} · 담당 {{ emp.manager.display_name if emp.manager else '-' }}</div>
+      </div>
+      <div class="visa-box {{ 'visa-box-red' if j.visa_days is not none and j.visa_days <= VISA_LEAD_DAYS }}">
+        <div class="small">비자 {{ emp.visa_type }} 만료</div>
+        <div class="fw-bold">{{ emp.visa_expiry|d }} {{ visa_badge(emp.visa_expiry) }}</div>
+        {% if j.visa_deadline %}<div class="small">처리 기준 {{ j.visa_deadline|d }} ({{ dday(j.visa_deadline) }})</div>{% endif %}
+      </div>
+      <div class="d-flex flex-wrap gap-1">
+        <a href="{{ url_for('admin.employee_detail', emp_id=emp.id) }}" class="btn btn-sm btn-light"><i class="bi bi-person"></i> 상세</a>
+        <a href="{{ url_for('laws.situation_new', employee_id=emp.id) }}" class="btn btn-sm btn-outline-danger"><i class="bi bi-life-preserver"></i> 상황 등록</a>
+      </div>
+    </div>
+    {% for s in j.open_situations %}
+    <a href="{{ url_for('laws.situation_detail', sit_id=s.id) }}" class="alert alert-danger py-2 px-3 mt-3 mb-0 d-flex align-items-center gap-2 small">
+      <i class="bi bi-life-preserver"></i> 대응 중인 상황: <b>{{ SITUATION_TYPES.get(s.situation_type) }}</b> ({{ s.occurred_on|d }}) <i class="bi bi-chevron-right ms-auto"></i></a>
+    {% endfor %}
+  </div></div>
+
+  {# ---------- 생애주기 여정: 출입국 전 → 퇴사 ---------- #}
+  <div class="card mb-3"><div class="card-body">
+    <div class="d-flex align-items-center mb-2">
+      <b>생애주기</b><span class="small text-muted ms-2">출입국 전부터 퇴사까지 · 단계를 누르면 해당 체크리스트를 봅니다</span>
+    </div>
+    <div class="journey-track">
+      {% set ns = namespace(passed=true) %}
+      {% for s in j.stages %}
+        {% set st = j.stage_stats[s.id] %}
+        {% if s.id == emp.current_stage_id %}{% set cls = 'current' %}{% set ns.passed = false %}{% elif ns.passed %}{% set cls = 'passed' %}{% else %}{% set cls = 'future' %}{% endif %}
+        <button type="button" class="jstep {{ cls }} {{ 'viewing' if j.view_stage and s.id == j.view_stage.id }}" data-stage="{{ s.id }}" style="--stage-color: {{ s.color }}">
+          <span class="jdot">{% if cls == 'passed' %}<i class="bi bi-check-lg"></i>{% else %}{{ loop.index }}{% endif %}</span>
+          <span class="jlabel">{{ s.label(lang) }}</span>
+          <span class="jmeta">{% if st[2] %}{{ st[1] }}/{{ st[2] }}{% else %}-{% endif %}{% if cls == 'current' %} · 현재{% endif %}</span>
+        </button>
+      {% endfor %}
+    </div>
+  </div></div>
+
+  {# ---------- 처리해야 할 업무: 테이블 | 간트 ---------- #}
+  <div class="card work-card">
+    <div class="card-body pb-0">
+      <div class="d-flex flex-wrap align-items-end gap-2">
+        <div>
+          <div class="work-title">{{ j.view_stage.label(lang) if j.view_stage else '-' }} {% if j.is_current %}<span class="badge text-bg-primary align-middle">현재 단계</span>{% endif %}</div>
+          {% set vs = j.stage_stats[j.view_stage.id] if j.view_stage else (0, 0, 0) %}
+          <div class="small text-muted">완료 {{ vs[1] }} / {{ vs[2] }} ({{ vs[0] }}%){% if j.is_current %} · 남은 업무 {{ sm.open }}건 · 긴급 {{ sm.urgent }}건{% endif %}</div>
+        </div>
+        {% if j.is_current and j.stage_complete and j.next_st %}
+        <form method="post" action="{{ url_for('lifecycle.advance', emp_id=emp.id) }}" class="ms-auto" data-confirm="'{{ j.next_st.name_ko }}' 단계로 전환할까요? 새 체크리스트가 생성됩니다.">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="stage_id" value="{{ j.next_st.id }}">
+          <button class="btn btn-success btn-sm"><i class="bi bi-arrow-right-circle"></i> 다음 단계로 ({{ j.next_st.name_ko }})</button>
+        </form>
+        {% endif %}
+      </div>
+      <ul class="nav work-tabs mt-2" role="tablist">
+        <li class="nav-item"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#tabTable" type="button">테이블</button></li>
+        <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabGantt" type="button" id="ganttTabBtn">간트</button></li>
+      </ul>
+    </div>
+    <div class="tab-content">
+      {# ----- 테이블 ----- #}
+      <div class="tab-pane fade show active" id="tabTable">
+        {% if j['items'] %}
+        <div class="todo-list">
+          {% for i in j['items'] %}
+          {% set done = i.status == 'done' %}
+          <div class="todo {{ 'done' if done }} {{ 'todo-urgent' if i.priority_level == 'urgent' }}">
+            <button type="button" class="todo-check" data-item="{{ i.id }}" data-status="{{ 'pending' if done else 'done' }}" title="{{ '완료 취소' if done else '완료로 표시' }}">
+              <i class="bi {{ 'bi-check-circle-fill' if done else 'bi-circle' }}"></i></button>
+            <div class="flex-grow-1 min-w-0">
+              <div class="d-flex flex-wrap align-items-center gap-1">
+                {{ priority_badge(i) }} {{ dday_badge(i.due_date, done) }}
+                <span class="todo-title">{{ i.title }}</span>
+                {% if i.situation_id %}<span class="badge bg-danger-subtle text-danger-emphasis">상황 대응</span>{% endif %}
+                {% set chs = j.item_changes.get(i.id, []) %}
+                {% if chs %}<button type="button" class="change-pill" data-changes='{{ chs|tojson }}' data-title="{{ i.title }}" title="같은 키워드의 최근 법령 개정·사례 변경">
+                  <i class="bi bi-bell-fill"></i> 관련 변경 {{ chs|length }}{% if j.item_new.get(i.id) %} <span class="dot-new"></span>{% endif %}</button>{% endif %}
+              </div>
+              <div class="small-muted mt-1">기한 {{ i.due_date|d }}{% if i.completed_at %} · 완료 {{ i.completed_at|d }}{% endif %}
+                {% for d in i.required_docs or [] %}<span class="doc-chip ms-1">{{ d }}</span>{% endfor %}
+                {{ visa_rule_note(i) }}</div>
+            </div>
+            <a href="{{ url_for('lifecycle.checklist', emp_id=emp.id) }}#edit{{ i.id }}" class="btn btn-sm btn-light" title="상세·메모·첨부"><i class="bi bi-three-dots"></i></a>
+          </div>
+          {% endfor %}
+        </div>
+        {% else %}
+        <div class="text-center text-muted py-5">이 단계의 체크리스트가 아직 없습니다.{% if not j.is_current %}<div class="small">해당 단계로 전환하면 자동 생성됩니다.</div>{% endif %}</div>
+        {% endif %}
+      </div>
+      {# ----- 간트 ----- #}
+      <div class="tab-pane fade" id="tabGantt">
+        <div class="p-3"><div class="mini-gantt" id="miniGantt"></div></div>
+      </div>
+    </div>
+  </div>
+  <script type="application/json" class="gantt-data">{{ j.gantt|tojson }}</script>
+  <script type="application/json" class="changes-data">{{ j.changes_map|tojson }}</script>
+</div>

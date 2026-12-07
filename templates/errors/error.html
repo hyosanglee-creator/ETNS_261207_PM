@@ -1,0 +1,11 @@
+{% extends 'base.html' %}
+{% set msgs = {403: '접근 권한이 없습니다.', 404: '페이지를 찾을 수 없습니다.', 500: '서버 오류가 발생했습니다.'} %}
+{% macro body() %}
+<div class="text-center py-5">
+  <div class="display-3 fw-bold text-{{ 'danger' if code != 404 else 'secondary' }}">{{ code }}</div>
+  <p class="lead">{{ _(msgs[code]) }}</p>
+  <a href="{{ url_for('auth.index') }}" class="btn btn-primary">{{ _('처음으로') }}</a>
+</div>
+{% endmacro %}
+{% block content %}{{ body() }}{% endblock %}
+{% block public %}<div class="login-bg"><div class="card login-card"><div class="card-body">{{ body() }}</div></div></div>{% endblock %}

@@ -1,0 +1,108 @@
+{% extends 'base.html' %}
+{% from 'macros.html' import status_badge, visa_badge, progress_bar with context %}
+{% block page_title %}상황 대응 · {{ SITUATION_TYPES.get(sit.situation_type) }}{% endblock %}
+{% block content %}
+<div class="card mb-3"><div class="card-body d-flex flex-wrap gap-3 align-items-center">
+  <div>
+    <div class="small text-muted">직원</div>
+    <a href="{{ url_for('admin.employee_detail', emp_id=emp.id) }}" class="fs-5 fw-bold">{{ emp.name_ko }}</a>
+    <span class="small text-muted">{{ emp.nationality }} · {{ emp.visa_type }} (만료 {{ emp.visa_expiry|d }} {{ visa_badge(emp.visa_expiry) }}) · {{ emp.department }}</span>
+  </div>
+  <div class="ms-auto d-flex gap-2 flex-wrap">
+    {% if sit.status == 'closed' %}<span class="badge st-done fs-6">종료</span>
+    {% elif items %}
+      <span class="badge st-in_progress fs-6 align-self-center">진행 중 {{ done }}/{{ items|length }}</span>
+      <form method="post" action="{{ url_for('laws.situation_close', sit_id=sit.id) }}" data-confirm="상황을 종료하고 사례로 저장하는 화면으로 이동할까요?"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-outline-success"><i class="bi bi-flag"></i> 상황 종료</button></form>
+    {% elif pb %}
+      <form method="post" action="{{ url_for('laws.situation_apply', sit_id=sit.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-danger"><i class="bi bi-play-circle"></i> 이 경로로 진행</button></form>
+    {% endif %}
+  </div>
+  <div class="w-100 small"><b>상황 설명</b> ({{ sit.occurred_on|d }}): {{ sit.description or '-' }}</div>
+  {% if sit.ai_summary %}<div class="w-100 small alert alert-info py-2 mb-0"><i class="bi bi-stars"></i> AI 요약: {{ sit.ai_summary }}</div>{% endif %}
+</div></div>
+
+<!-- 1) 처리 경로 -->
+<div class="card mb-3">
+  <div class="card-header d-flex justify-content-between"><span>① 단계별 처리 경로 {% if pb %}– {{ pb.title }}{% endif %}</span>
+    {% if pb and pb.needs_review %}<span class="badge text-bg-warning">법령 개정으로 검토 필요</span>{% endif %}</div>
+  <div class="card-body">
+    {% if pb %}
+    <div class="flow">
+      {% for s in timeline %}
+        <div class="flow-step">
+          <div><span class="no">{{ s.order }}</span><b>{{ s.title }}</b></div>
+          <div class="small text-muted mt-1">{{ s.start|d }} ~ {{ s.end|d }}</div>
+          <div class="small mt-1">{{ s.description }}</div>
+          {% for d in s.docs or [] %}<span class="doc-chip">{{ d }}</span>{% endfor %}
+        </div>
+        {% if not loop.last %}<div class="flow-arrow"><i class="bi bi-arrow-right"></i></div>{% endif %}
+      {% endfor %}
+    </div>
+    {% if items %}
+    <hr><div class="small fw-semibold mb-1">등록된 체크리스트·업무 진행</div>
+    <div style="max-width: 420px">{{ progress_bar((done * 100 / items|length)|round|int, 8) }}</div>
+    <ul class="list-unstyled small mt-2 mb-0">{% for i in items %}<li>{{ status_badge(i.display_status) }} {{ i.title }} <span class="text-muted">기한 {{ i.due_date|d }}</span></li>{% endfor %}</ul>
+    <a href="{{ url_for('lifecycle.checklist', emp_id=emp.id) }}" class="btn btn-sm btn-outline-primary mt-2">체크리스트에서 처리</a>
+    <a href="{{ url_for('gantt.employee_gantt', emp_id=emp.id) }}" class="btn btn-sm btn-outline-primary mt-2">간트차트 보기</a>
+    {% endif %}
+    {% else %}
+      <p class="text-muted mb-0">이 상황 유형에 등록된 플레이북이 없습니다. <a href="{{ url_for('laws.playbook_form') }}">플레이북 추가</a></p>
+    {% endif %}
+  </div>
+</div>
+
+<div class="row g-3">
+  <!-- 2) 관련 법령 -->
+  <div class="col-lg-6">
+    <div class="card h-100"><div class="card-header">② 관련 최신 법령과 기한</div>
+      <ul class="list-group list-group-flush">
+      {% for l in laws %}
+        <li class="list-group-item"><a href="{{ url_for('laws.law_detail', law_id=l.id) }}" class="fw-semibold">{{ l.full_name }}</a>
+          {% if l.amended_on and (today - l.amended_on).days <= 90 %}<span class="badge text-bg-warning">최근 개정 {{ l.amended_on|d }}</span>{% endif %}
+          <div class="small">{{ l.summary }}</div>
+          {% if l.deadline_rule %}<div class="small text-danger mt-1"><i class="bi bi-alarm"></i> {{ l.deadline_rule }}</div>{% endif %}</li>
+      {% else %}<li class="list-group-item text-muted small">관련 법령이 없습니다.</li>{% endfor %}
+      </ul></div>
+  </div>
+  <!-- 3) 유사 사례 -->
+  <div class="col-lg-6">
+    <div class="card h-100"><div class="card-header">③ 유사 사례 상위 5건</div>
+      <ul class="list-group list-group-flush">
+      {% for c, score, matched in cases %}
+        <li class="list-group-item">
+          <div class="d-flex justify-content-between gap-2"><a href="{{ url_for('cases.detail', case_id=c.id) }}" class="fw-semibold">{{ c.title }}</a><span class="badge text-bg-primary align-self-start">{{ score }}점</span></div>
+          <div class="small-muted">{{ c.nationality }} · {{ c.visa_type }} · {{ c.occurred_on|d }} · {{ matched|join(', ') }}</div>
+          <div class="small mt-1"><b>대응</b> {{ c.response|truncate(110) }}</div>
+          <div class="small"><b>결과</b> <span class="{{ 'text-success' if c.outcome == 'success' else ('text-warning' if c.outcome == 'partial' else 'text-danger') }}">{{ c.result }}</span></div>
+        </li>
+      {% else %}<li class="list-group-item text-muted small">비슷한 사례가 없습니다.</li>{% endfor %}
+      </ul></div>
+  </div>
+  <!-- 4) 서류·기관 -->
+  <div class="col-lg-6">
+    <div class="card h-100"><div class="card-header">④ 필요 서류</div>
+      <div class="card-body">
+        {% for d in pb.required_docs if pb %}<div class="form-check"><input class="form-check-input" type="checkbox" id="doc{{ loop.index }}"><label class="form-check-label" for="doc{{ loop.index }}">{{ d }}</label></div>
+        {% else %}<p class="text-muted small mb-0">-</p>{% endfor %}
+      </div></div>
+  </div>
+  <div class="col-lg-6">
+    <div class="card h-100"><div class="card-header">④ 연락할 기관</div>
+      <ul class="list-group list-group-flush">
+      {% for c in pb.contacts if pb %}
+        <li class="list-group-item d-flex justify-content-between gap-2"><span><b>{{ c.name }}</b><div class="small-muted">{{ c.note }}</div></span>
+          <span class="text-end small nowrap">{% if c.phone %}<a href="tel:{{ c.phone }}"><i class="bi bi-telephone"></i> {{ c.phone }}</a><br>{% endif %}{% if c.url %}<a href="{{ c.url }}" target="_blank" rel="noopener"><i class="bi bi-box-arrow-up-right"></i> 웹사이트</a>{% endif %}</span></li>
+      {% else %}<li class="list-group-item text-muted small">-</li>{% endfor %}
+      </ul></div>
+  </div>
+  {% if ai_enabled %}
+  <div class="col-12">
+    <div class="card"><div class="card-header"><i class="bi bi-stars"></i> AI 추천 경로</div>
+      <div class="card-body">
+        {% if ai_text %}<div style="white-space: pre-line">{{ ai_text }}</div><div class="small text-muted mt-2">AI가 정리한 참고 의견입니다. 법령 해석은 전문가 확인이 필요합니다.</div>
+        {% else %}<a href="{{ url_for('laws.situation_detail', sit_id=sit.id, ai=1) }}" class="btn btn-sm btn-outline-primary">AI로 추천 경로 정리하기</a>{% endif %}
+      </div></div>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

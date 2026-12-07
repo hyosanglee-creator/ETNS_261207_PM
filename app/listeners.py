@@ -1,0 +1,176 @@
+"""SQLAlchemy 이벤트 리스너: 변경 이력(activity_logs) 자동 기록 + ESRM 자동 전송 대상 수집."""
+from datetime import date, datetime
+
+from sqlalchemy import event, inspect
+from sqlalchemy.orm import Session
+
+from .extensions import db
+from .models import (
+    ActivityLog, Case, ChecklistItem, Employee, Law, LifecycleStage, Playbook, Task, STATUS_LABELS,
+)
+from .utils import current_change_info
+
+TRACKED = {
+    Employee: "employee",
+    ChecklistItem: "checklist_item",
+    Task: "task",
+    Case: "case",
+    Law: "law",
+    Playbook: "playbook",
+}
+ESRM_TRACKED = {"employee", "checklist_item", "task"}
+IGNORE_FIELDS = {"created_at", "updated_at", "id"}
+
+ENTITY_LABELS = {
+    "employee": "직원", "checklist_item": "체크리스트", "task": "업무", "case": "사례",
+    "law": "법령", "playbook": "플레이북",
+}
+FIELD_LABELS = {
+    "name_ko": "이름", "name_en": "영문 이름", "nationality": "국적", "department": "부서", "position": "직급",
+    "hire_date": "입사일", "entry_date": "입국일", "visa_type": "비자", "visa_expiry": "비자 만료일",
+    "contract_end": "계약 만료일", "resignation_date": "퇴사일", "address": "체류지", "phone": "전화",
+    "email": "이메일", "language": "언어", "current_stage_id": "생애주기 단계", "manager_id": "담당 관리자",
+    "is_active": "활성 여부", "status": "상태", "due_date": "기한", "completed_at": "완료일",
+    "assignee_id": "담당자", "memo": "메모", "start_date": "시작일", "end_date": "종료일",
+    "progress": "진행률", "title": "제목", "summary": "요약", "amended_on": "개정일", "needs_review": "검토 필요",
+    "steps": "처리 경로", "result": "결과", "response": "대응 내용", "esrm_id": "ESRM ID",
+    "stage_started_on": "단계 시작일", "name": "이름", "description": "설명",
+}
+
+
+def _fmt(field, value):
+    if value is None:
+        return ""
+    if isinstance(value, (date, datetime)):
+        return value.isoformat()[:10]
+    if field == "status":
+        return STATUS_LABELS.get(value, value)
+    if field == "current_stage_id":
+        st = db.session.get(LifecycleStage, value) if value else None
+        return st.name_ko if st else str(value)
+    if isinstance(value, bool):
+        return "예" if value else "아니오"
+    if isinstance(value, (list, dict)):
+        import json
+
+        return json.dumps(value, ensure_ascii=False)
+    return str(value)
+
+
+def _employee_id(obj, etype):
+    if etype == "employee":
+        return obj.id
+    return getattr(obj, "employee_id", None)
+
+
+def _label(obj, etype):
+    if etype == "employee":
+        return obj.name_ko
+    if etype in ("checklist_item", "case", "playbook"):
+        return obj.title
+    if etype == "task":
+        return obj.name
+    if etype == "law":
+        return obj.full_name
+    return ""
+
+
+_registered = False
+
+
+def register_listeners():
+    global _registered
+    if _registered:
+        return
+    _registered = True
+
+    @event.listens_for(Session, "after_flush")
+    def after_flush(session, flush_context):  # noqa: ARG001
+        if session.info.get("skip_activity_log"):
+            return
+        info = current_change_info()
+        rows = []
+        esrm_pending = session.info.setdefault("esrm_pending", set())
+        now = datetime.now()
+
+        def add(obj, etype, action, field=None, old=None, new=None, desc=""):
+            rows.append(dict(
+                created_at=now, user_id=info["user_id"], actor_name=info["actor_name"],
+                employee_id=_employee_id(obj, etype), entity_type=etype, entity_id=obj.id,
+                action=action, field_name=field, old_value=old, new_value=new,
+                source=info["source"], description=desc,
+            ))
+            if etype in ESRM_TRACKED and info["source"] != "esrm":
+                esrm_pending.add((etype, obj.id))
+
+        for obj in session.new:
+            etype = TRACKED.get(type(obj))
+            if etype:
+                add(obj, etype, "create", desc=f"{ENTITY_LABELS[etype]} 등록: {_label(obj, etype)}")
+
+        for obj in session.dirty:
+            etype = TRACKED.get(type(obj))
+            if not etype or not session.is_modified(obj, include_collections=False):
+                continue
+            state = inspect(obj)
+            for attr in state.mapper.column_attrs:
+                key = attr.key
+                if key in IGNORE_FIELDS:
+                    continue
+                hist = state.attrs[key].history
+                if not hist.has_changes():
+                    continue
+                old = hist.deleted[0] if hist.deleted else None
+                new = hist.added[0] if hist.added else None
+                if old == new:
+                    continue
+                o, n = _fmt(key, old), _fmt(key, new)
+                label = FIELD_LABELS.get(key, key)
+                if key == "status":
+                    action = "status_change"
+                elif key == "current_stage_id":
+                    action = "stage_change"
+                elif key == "is_active" and new is False:
+                    action = "deactivate"
+                else:
+                    action = "update"
+                add(obj, etype, action, key, o, n,
+                    f"{ENTITY_LABELS[etype]} '{_label(obj, etype)}' {label}: {o or '(없음)'} → {n or '(없음)'}")
+
+        for obj in session.deleted:
+            etype = TRACKED.get(type(obj))
+            if etype:
+                add(obj, etype, "delete", desc=f"{ENTITY_LABELS[etype]} 삭제: {_label(obj, etype)}")
+
+        if rows:
+            session.connection().execute(ActivityLog.__table__.insert(), rows)
+
+    @event.listens_for(Session, "after_commit")
+    def after_commit(session):
+        pending = session.info.pop("esrm_pending", None)
+        if not pending:
+            return
+        try:
+            from flask import current_app
+
+            if not current_app.config.get("ESRM_AUTO_PUSH", True):
+                return
+            from .esrm.service import push_entities_async
+
+            push_entities_async(current_app._get_current_object(), list(pending))
+        except Exception:  # noqa: BLE001  ESRM 실패가 사용자 작업을 막지 않게 한다
+            pass
+
+    @event.listens_for(Session, "after_rollback")
+    def after_rollback(session):
+        session.info.pop("esrm_pending", None)
+
+
+def log_activity(action, description, employee_id=None, entity_type=None, entity_id=None, source=None):
+    """이벤트 리스너로 잡히지 않는 작업(로그인, 동기화, 단계 전환 확인 등)을 직접 기록."""
+    info = current_change_info()
+    db.session.add(ActivityLog(
+        user_id=info["user_id"], actor_name=info["actor_name"], employee_id=employee_id,
+        entity_type=entity_type, entity_id=entity_id, action=action,
+        source=source or info["source"], description=description,
+    ))

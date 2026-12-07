@@ -1,0 +1,45 @@
+{% extends 'base.html' %}
+{% block page_title %}CSV 일괄 등록{% endblock %}
+{% block content %}
+{% if rows is none %}
+<div class="card" style="max-width: 720px">
+  <div class="card-body">
+    <ol class="small">
+      <li><a href="{{ url_for('admin.employees_import_template') }}"><i class="bi bi-file-earmark-spreadsheet"></i> 양식 파일 내려받기</a> (엑셀에서 열어 작성)</li>
+      <li>엑셀에서 <b>CSV UTF-8</b> 또는 일반 CSV(CP949)로 저장</li>
+      <li>업로드 → 미리보기에서 행별 오류 확인 → 확정</li>
+    </ol>
+    <p class="small text-muted">단계코드: RECRUIT, ENTRY, ONBOARD, EMPLOY, MOVE, EXIT · 사번을 비우면 자동 부여 · 날짜는 YYYY-MM-DD</p>
+    <form method="post" enctype="multipart/form-data" class="d-flex gap-2">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="file" name="file" accept=".csv" class="form-control" required>
+      <button class="btn btn-primary text-nowrap"><i class="bi bi-eye"></i> 미리보기</button>
+    </form>
+  </div>
+</div>
+{% else %}
+{% set ok = rows|selectattr('errors', 'equalto', [])|list %}
+<div class="alert {{ 'alert-success' if ok|length == rows|length else 'alert-warning' }}">
+  전체 {{ rows|length }}행 중 등록 가능 <b>{{ ok|length }}</b>행, 오류 <b>{{ rows|length - ok|length }}</b>행 (오류 행은 건너뜁니다)
+</div>
+<div class="card mb-3"><div class="table-responsive">
+  <table class="table table-sm align-middle mb-0">
+    <thead><tr><th>행</th><th>사번</th><th>이름</th><th>국적</th><th>비자</th><th>입사일</th><th>비자 만료일</th><th>결과</th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr class="{{ 'row-overdue' if r.errors }}">
+        <td>{{ r.line }}</td><td>{{ r.data.emp_no or '(자동)' }}</td><td>{{ r.data.name_ko }}</td><td>{{ r.data.nationality }}</td>
+        <td>{{ r.data.visa_type }}</td><td>{{ r.data.hire_date|d }}</td><td>{{ r.data.visa_expiry|d }}</td>
+        <td>{% if r.errors %}<span class="text-danger small">{{ r.errors|join(', ') }}</span>{% else %}<span class="badge st-done">OK</span>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div></div>
+<form method="post" class="d-flex gap-2">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="confirm" value="1">
+  <button class="btn btn-primary" {{ 'disabled' if not ok }}><i class="bi bi-check2"></i> {{ ok|length }}명 등록 확정</button>
+  <a href="{{ url_for('admin.employees_import') }}" class="btn btn-light">다시 업로드</a>
+</form>
+{% endif %}
+{% endblock %}

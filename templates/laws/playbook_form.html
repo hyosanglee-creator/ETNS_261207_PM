@@ -1,0 +1,24 @@
+{% extends 'base.html' %}
+{% block page_title %}플레이북 {{ '수정' if pb else '추가' }}{% endblock %}
+{% block content %}
+{% include 'laws/_nav.html' %}
+<form method="post" class="card" style="max-width: 1000px">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="card-body row g-3">
+    <div class="col-md-4"><label class="form-label">상황 유형 *</label><select name="situation_type" class="form-select">{% for k, v in SITUATION_TYPES.items() %}<option value="{{ k }}" {{ 'selected' if pb and pb.situation_type == k }}>{{ v }}</option>{% endfor %}</select></div>
+    <div class="col-md-8"><label class="form-label">제목 *</label><input name="title" value="{{ pb.title if pb else '' }}" class="form-control" required></div>
+    <div class="col-12"><label class="form-label">요약</label><input name="summary" value="{{ pb.summary or '' if pb else '' }}" class="form-control"></div>
+    <div class="col-12"><label class="form-label">단계별 처리 경로 (한 줄에 한 단계)</label>
+      <textarea name="steps" rows="7" class="form-control font-monospace small">{{ steps_text }}</textarea>
+      <div class="form-text">형식: <code>단계명 | 설명 | 시작(발생일+일) | 기간(일) | 서류1;서류2</code></div></div>
+    <div class="col-12"><label class="form-label">필요 서류 (쉼표로 구분)</label><input name="required_docs" value="{{ (pb.required_docs or [])|join(', ') if pb else '' }}" class="form-control"></div>
+    <div class="col-md-7"><label class="form-label">연락 기관 (한 줄에 하나)</label>
+      <textarea name="contacts" rows="4" class="form-control font-monospace small">{{ contacts_text }}</textarea>
+      <div class="form-text">형식: <code>기관명 | 전화 | URL | 비고</code></div></div>
+    <div class="col-md-5"><label class="form-label">관련 법령</label>
+      <select name="law_ids" class="form-select" multiple size="6">{% for l in laws %}<option value="{{ l.id }}" {{ 'selected' if pb and l in pb.laws }}>{{ l.full_name }}</option>{% endfor %}</select></div>
+    {% if pb and pb.needs_review %}<div class="col-12"><div class="form-check"><input class="form-check-input" type="checkbox" name="reviewed" value="1" id="rv"><label class="form-check-label" for="rv">법령 개정 내용을 검토했습니다 (검토 필요 해제)</label></div></div>{% endif %}
+  </div>
+  <div class="card-footer bg-white"><button class="btn btn-primary">저장</button> <a href="{{ url_for('laws.playbooks') }}" class="btn btn-light">취소</a></div>
+</form>
+{% endblock %}

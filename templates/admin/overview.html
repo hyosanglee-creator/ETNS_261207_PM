@@ -1,0 +1,200 @@
+{% extends 'base.html' %}
+{% from 'macros.html' import status_badge, visa_badge, timeline with context %}
+{% block page_title %}{{ _('대시보드') }} · 전체 현황{% endblock %}
+{% block content %}
+{% include 'lifecycle/_nav.html' %}
+
+{% if esrm.unresolved %}
+<div class="alert alert-danger d-flex flex-wrap align-items-center gap-2 py-2">
+  <i class="bi bi-exclamation-triangle-fill"></i>
+  <span>ESRM 동기화 실패 <b>{{ esrm.unresolved }}</b>건이 해결되지 않았습니다 (최근 24시간 실패 {{ esrm.failed_24h }}건).</span>
+  <a href="{{ url_for('esrm.index', unresolved=1) }}" class="btn btn-sm btn-outline-danger ms-auto">실패 내역 보기</a>
+</div>
+{% endif %}
+
+<!-- 단계별 인원 -->
+<div class="row g-3 mb-3">
+  {% for s in stages %}
+  <div class="col-6 col-md-4 col-xl-2">
+    <a href="{{ url_for('admin.employees', stage=s.id) }}" class="card stat-card h-100 text-reset" style="--stage-color: {{ s.color }}">
+      <div class="card-body py-3">
+        <div class="small text-muted text-truncate">{{ loop.index }}. {{ s.label(lang) }}</div>
+        <div class="num mt-1">{{ counts.get(s.id, 0) }}<span class="fs-6 text-muted fw-normal"> 명</span></div>
+      </div>
+    </a>
+  </div>
+  {% endfor %}
+</div>
+
+<div class="row g-3">
+  <div class="col-lg-5">
+    <div class="card h-100">
+      <div class="card-header d-flex justify-content-between"><span><i class="bi bi-bar-chart"></i> 단계별 인원 현황</span><span class="small text-muted">재직 {{ total }}명</span></div>
+      <div class="card-body"><canvas id="stageChart" height="220"></canvas></div>
+    </div>
+  </div>
+  <div class="col-lg-7">
+    <div class="card h-100">
+      <div class="card-header d-flex flex-wrap gap-2 justify-content-between align-items-center">
+        <span><i class="bi bi-passport"></i> 비자 만료 임박자 (90일 이내)</span>
+        <span class="small">
+          <span class="badge visa-expired">만료</span> <span class="badge visa-d30">D-30</span>
+          <span class="badge visa-d60">D-60</span> <span class="badge visa-d90">D-90</span>
+        </span>
+      </div>
+      <div class="card-body p-0 scroll-list">
+        <table class="table table-hover mb-0 align-middle">
+          <thead><tr><th>직원</th><th>국적</th><th>비자</th><th>만료일</th><th>D-day</th><th></th></tr></thead>
+          <tbody>
+          {% for e in visa_alerts %}
+            <tr>
+              <td><a href="{{ url_for('admin.employee_detail', emp_id=e.id) }}">{{ e.name_ko }}</a><div class="small-muted">{{ e.department }}</div></td>
+              <td>{{ e.nationality }}</td><td>{{ e.visa_type }}</td><td class="nowrap">{{ e.visa_expiry|d }}</td>
+              <td>{{ visa_badge(e.visa_expiry) }}</td>
+              <td class="text-end"><a class="btn btn-sm btn-outline-danger text-nowrap" href="{{ url_for('laws.situation_new', employee_id=e.id, situation_type='VISA_EXPIRY') }}">대응</a></td>
+            </tr>
+          {% else %}<tr><td colspan="6" class="text-center text-muted py-4">90일 이내 만료 예정자가 없습니다.</td></tr>{% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-6">
+    <div class="card h-100">
+      <div class="card-header"><i class="bi bi-alarm text-danger"></i> 기한 지난 체크리스트 <span class="badge st-overdue">{{ overdue|length }}</span></div>
+      <div class="card-body p-0 scroll-list">
+        <table class="table table-sm table-hover mb-0 align-middle">
+          <thead><tr><th>직원</th><th>항목</th><th>기한</th><th>경과</th><th>담당</th></tr></thead>
+          <tbody>
+          {% for i in overdue %}
+            <tr class="row-overdue">
+              <td class="nowrap"><a href="{{ url_for('lifecycle.checklist', emp_id=i.employee_id) }}">{{ i.employee.name_ko }}</a></td>
+              <td>{{ i.title }}</td><td class="nowrap">{{ i.due_date|d }}</td>
+              <td class="text-danger nowrap">{{ (today - i.due_date).days }}일</td>
+              <td class="nowrap small">{{ i.assignee.display_name if i.assignee else '-' }}</td>
+            </tr>
+          {% else %}<tr><td colspan="5" class="text-center text-muted py-4">지연된 항목이 없습니다.</td></tr>{% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-6">
+    <div class="card h-100">
+      <div class="card-header p-0 border-0">
+        <ul class="nav nav-tabs px-2 pt-2" role="tablist">
+          <li class="nav-item"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#tWeek">이번 주 처리 <span class="badge text-bg-primary">{{ week_items|length }}</span></button></li>
+          <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tMonth">이번 달 처리 <span class="badge text-bg-secondary">{{ month_items|length }}</span></button></li>
+        </ul>
+      </div>
+      <div class="card-body p-0 tab-content scroll-list">
+        {% for pane, items in [('tWeek', week_items), ('tMonth', month_items)] %}
+        <div class="tab-pane fade {{ 'show active' if loop.first }}" id="{{ pane }}">
+          <table class="table table-sm table-hover mb-0 align-middle">
+            <thead><tr><th>기한</th><th>직원</th><th>항목</th><th>상태</th></tr></thead>
+            <tbody>
+            {% for i in items %}
+              <tr class="{{ 'row-imminent' if i.display_status == 'imminent' }}">
+                <td class="nowrap">{{ i.due_date|d }}</td>
+                <td class="nowrap"><a href="{{ url_for('lifecycle.checklist', emp_id=i.employee_id) }}">{{ i.employee.name_ko }}</a></td>
+                <td>{{ i.title }}</td><td>{{ status_badge(i.display_status) }}</td>
+              </tr>
+            {% else %}<tr><td colspan="4" class="text-center text-muted py-4">처리할 항목이 없습니다.</td></tr>{% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-4">
+    <div class="card h-100">
+      <div class="card-header d-flex justify-content-between"><span><i class="bi bi-arrow-left-right"></i> ESRM 동기화</span>
+        <form method="post" action="{{ url_for('esrm.sync') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-sm btn-outline-primary"><i class="bi bi-arrow-repeat"></i> 지금 동기화</button></form>
+      </div>
+      <div class="card-body">
+        <dl class="row small mb-2">
+          <dt class="col-5">연동 모드</dt><dd class="col-7"><span class="badge {{ 'text-bg-success' if esrm.mode == 'real' else 'text-bg-secondary' }}">{{ esrm.mode|upper }}</span></dd>
+          <dt class="col-5">마지막 성공</dt><dd class="col-7">{{ esrm.last_success|dt }}</dd>
+          <dt class="col-5">주기 동기화</dt><dd class="col-7">{{ esrm.interval }}분마다</dd>
+          <dt class="col-5">미해결 실패</dt><dd class="col-7 {{ 'text-danger fw-bold' if esrm.unresolved }}">{{ esrm.unresolved }}건</dd>
+        </dl>
+        {% for f in esrm_failed %}
+          <div class="small border-start border-danger border-3 ps-2 mb-1"><span class="text-muted">{{ f.synced_at|dt }}</span> {{ f.entity_type }}#{{ f.entity_id or '-' }}<br><span class="text-danger">{{ f.error_message }}</span></div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-4">
+    <div class="card h-100">
+      <div class="card-header d-flex justify-content-between"><span><i class="bi bi-bank"></i> 최근 개정 법령 (90일)</span>
+        {% if review_count %}<a href="{{ url_for('laws.review') }}" class="badge text-bg-warning">검토 필요 {{ review_count }}</a>{% endif %}</div>
+      <div class="card-body p-0">
+        <ul class="list-group list-group-flush">
+        {% for l in recent_laws %}
+          <li class="list-group-item"><a href="{{ url_for('laws.law_detail', law_id=l.id) }}">{{ l.full_name }}</a>
+            <div class="small-muted">개정 {{ l.amended_on|d }} · {{ l.deadline_rule or '' }}</div></li>
+        {% else %}<li class="list-group-item text-muted small">최근 개정 법령이 없습니다.</li>{% endfor %}
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-4">
+    <div class="card h-100">
+      <div class="card-header d-flex justify-content-between"><span><i class="bi bi-chat-dots"></i> 직원 문의·제출 서류</span><a href="{{ url_for('admin.inquiries') }}" class="small">전체</a></div>
+      <div class="card-body p-0 scroll-list">
+        <ul class="list-group list-group-flush">
+        {% for q in inquiries %}
+          <li class="list-group-item"><span class="badge text-bg-warning">미답변</span> <a href="{{ url_for('admin.inquiries') }}#inq{{ q.id }}">{{ q.subject }}</a>
+            <div class="small-muted">{{ q.employee.name_ko }} · {{ q.created_at|dt }}</div></li>
+        {% endfor %}
+        {% for d in new_docs %}
+          <li class="list-group-item"><span class="badge text-bg-info">서류 제출</span> <a href="{{ url_for('lifecycle.document', doc_id=d.id) }}">{{ d.doc_name }}</a>
+            <div class="small-muted d-flex justify-content-between">{{ d.employee.name_ko }} · {{ d.uploaded_at|dt }}
+              <form method="post" action="{{ url_for('admin.document_reviewed', doc_id=d.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-link btn-sm p-0">확인 완료</button></form></div></li>
+        {% endfor %}
+        {% if not inquiries and not new_docs %}<li class="list-group-item text-muted small">새 문의나 제출 서류가 없습니다.</li>{% endif %}
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-8">
+    <div class="card h-100">
+      <div class="card-header d-flex justify-content-between"><span><i class="bi bi-clock-history"></i> 최근 활동 이력</span><a href="{{ url_for('admin.logs') }}" class="small">이력 검색</a></div>
+      <div class="card-body scroll-list">{{ timeline(recent_logs, show_employee=true) }}</div>
+    </div>
+  </div>
+  <div class="col-lg-4">
+    <div class="card h-100">
+      <div class="card-header d-flex justify-content-between"><span><i class="bi bi-life-preserver"></i> 진행 중인 상황</span><a href="{{ url_for('laws.situation_new') }}" class="small">+ 상황 발생</a></div>
+      <div class="card-body p-0">
+        <ul class="list-group list-group-flush">
+        {% for s in open_situations %}
+          <li class="list-group-item"><a href="{{ url_for('laws.situation_detail', sit_id=s.id) }}">{{ SITUATION_TYPES.get(s.situation_type) }}</a>
+            <div class="small-muted">{{ s.employee.name_ko }} · {{ s.occurred_on|d }} · {{ '진행 중' if s.status == 'in_progress' else '접수' }}</div></li>
+        {% else %}<li class="list-group-item text-muted small">진행 중인 상황이 없습니다.</li>{% endfor %}
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script>
+fetch("{{ url_for('admin.api_stage_counts') }}").then(r => r.json()).then(d => {
+  if (typeof Chart === "undefined") return;
+  new Chart(document.getElementById("stageChart"), {
+    type: "bar",
+    data: { labels: d.labels, datasets: [{ label: "인원", data: d.data, backgroundColor: d.colors, borderRadius: 6 }] },
+    options: { plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } }
+  });
+});
+</script>
+{% endblock %}

@@ -1,0 +1,43 @@
+{% extends 'base.html' %}
+{% from 'macros.html' import status_badge with context %}
+{% block page_title %}{{ _('내 체크리스트') }}{% endblock %}
+{% block content %}
+{% for stage_id, items in groups.items() %}
+{% set st = stages.get(stage_id) %}
+<div class="card mb-3">
+  <div class="card-header d-flex justify-content-between">
+    <span><span class="legend-dot" style="background: {{ st.color if st else '#999' }}"></span> {{ st.label(lang) if st else '-' }}{% if st and st.id == emp.current_stage_id %} <span class="badge text-bg-primary">{{ _('현재 단계') }}</span>{% endif %}</span>
+    <span class="small text-muted">{{ items|selectattr('status', 'equalto', 'done')|list|length }} / {{ items|length }}</span>
+  </div>
+  <div class="list-group list-group-flush">
+  {% for i in items %}
+    <div class="list-group-item" id="item{{ i.id }}">
+      <div class="d-flex flex-wrap justify-content-between gap-2">
+        <div>
+          {{ status_badge(i.display_status) }} <b>{{ i.title }}</b>
+          <div class="small-muted">{{ _('기한') }} {{ i.due_date|d }}{% if i.status != 'done' %} ({{ dday(i.due_date) }}){% endif %}{% if i.completed_at %} · {{ _('완료') }} {{ i.completed_at|d }}{% endif %}</div>
+          {% if i.description %}<div class="small mt-1">{{ i.description }}</div>{% endif %}
+          {% if i.required_docs %}<div class="mt-1"><span class="small text-muted">{{ _('필요 서류') }}:</span> {% for d in i.required_docs %}<span class="doc-chip">{{ d }}</span>{% endfor %}</div>{% endif %}
+          {% if i.law %}<div class="small mt-1"><i class="bi bi-bank"></i> {{ i.law.full_name }}{% if i.law.deadline_rule %} – {{ i.law.deadline_rule }}{% endif %}</div>{% endif %}
+          {% if i.guide_url %}<a href="{{ i.guide_url }}" target="_blank" rel="noopener" class="small"><i class="bi bi-box-arrow-up-right"></i> {{ _('처리 방법') }}</a>{% endif %}
+          {% if i.documents %}<div class="small mt-1">{{ _('제출한 서류') }}: {% for d in i.documents %}<a href="{{ url_for('lifecycle.document', doc_id=d.id) }}" class="me-2"><i class="bi bi-paperclip"></i> {{ d.doc_name }}</a>{% endfor %}</div>{% endif %}
+        </div>
+        {% if i.status != 'done' %}
+        <form method="post" action="{{ url_for('employee.upload', item_id=i.id) }}" enctype="multipart/form-data" class="d-flex flex-wrap gap-1 align-items-start" style="max-width: 420px">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <select name="doc_name" class="form-select form-select-sm" style="width: auto">
+            {% for d in i.required_docs or [] %}<option>{{ d }}</option>{% endfor %}<option value="">{{ _('서류명') }}: {{ _('없음') }}</option>
+          </select>
+          <input type="file" name="file" accept=".pdf,.jpg,.jpeg,.png" class="form-control form-control-sm" style="width: 190px" required>
+          <button class="btn btn-sm btn-outline-primary"><i class="bi bi-upload"></i> {{ _('업로드') }}</button>
+        </form>
+        {% endif %}
+      </div>
+    </div>
+  {% endfor %}
+  </div>
+</div>
+{% else %}
+<div class="card card-body text-muted text-center">{{ _('체크리스트가 없습니다.') }}</div>
+{% endfor %}
+{% endblock %}

@@ -1,0 +1,254 @@
+"""Application Factory."""
+import logging
+import os
+from datetime import date
+from logging.handlers import RotatingFileHandler
+from pathlib import Path
+
+from flask import Flask, render_template, session
+from flask_login import current_user
+from sqlalchemy import event, text
+from sqlalchemy.engine import Engine
+
+from config import BASE_DIR, DevelopmentConfig
+
+from .extensions import csrf, db, login_manager
+
+
+@event.listens_for(Engine, "connect")
+def _sqlite_pragmas(dbapi_conn, _):
+    try:
+        cur = dbapi_conn.cursor()
+        cur.execute("PRAGMA journal_mode=WAL")
+        cur.execute("PRAGMA foreign_keys=ON")
+        cur.close()
+    except Exception:  # noqa: BLE001
+        pass
+
+
+FTS_SQL = [
+    """CREATE VIRTUAL TABLE IF NOT EXISTS cases_fts USING fts5(
+        title, description, response, result, tags, content='cases', content_rowid='id', tokenize='unicode61')""",
+    """CREATE TRIGGER IF NOT EXISTS cases_ai AFTER INSERT ON cases BEGIN
+        INSERT INTO cases_fts(rowid, title, description, response, result, tags)
+        VALUES (new.id, new.title, new.description, new.response, new.result, new.tags); END""",
+    """CREATE TRIGGER IF NOT EXISTS cases_ad AFTER DELETE ON cases BEGIN
+        INSERT INTO cases_fts(cases_fts, rowid, title, description, response, result, tags)
+        VALUES ('delete', old.id, old.title, old.description, old.response, old.result, old.tags); END""",
+    """CREATE TRIGGER IF NOT EXISTS cases_au AFTER UPDATE ON cases BEGIN
+        INSERT INTO cases_fts(cases_fts, rowid, title, description, response, result, tags)
+        VALUES ('delete', old.id, old.title, old.description, old.response, old.result, old.tags);
+        INSERT INTO cases_fts(rowid, title, description, response, result, tags)
+        VALUES (new.id, new.title, new.description, new.response, new.result, new.tags); END""",
+]
+
+
+def setup_fts(app):
+    try:
+        for sql in FTS_SQL:
+            db.session.execute(text(sql))
+        db.session.commit()
+    except Exception as e:  # noqa: BLE001  FTS5 미지원 환경 → LIKE 검색으로 대체
+        db.session.rollback()
+        app.logger.warning("FTS5 를 사용할 수 없어 LIKE 검색으로 대체합니다: %s", e)
+
+
+def create_app(config_class=DevelopmentConfig):
+    app = Flask(
+        __name__,
+        instance_path=str(BASE_DIR / "instance"),
+        template_folder=str(BASE_DIR / "templates"),
+        static_folder=str(BASE_DIR / "static"),
+    )
+    app.config.from_object(config_class)
+    app.config.setdefault("SQLALCHEMY_ENGINE_OPTIONS", {"connect_args": {"timeout": 15, "check_same_thread": False}})
+    Path(app.instance_path).mkdir(parents=True, exist_ok=True)
+    Path(app.config["UPLOAD_FOLDER"]).mkdir(parents=True, exist_ok=True)
+
+    _setup_logging(app)
+    db.init_app(app)
+    csrf.init_app(app)
+    login_manager.init_app(app)
+    login_manager.login_view = "auth.index"
+    login_manager.login_message = "로그인이 필요합니다."
+    login_manager.login_message_category = "warning"
+
+    from .models import User
+
+    @login_manager.user_loader
+    def load_user(uid):
+        return db.session.get(User, int(uid))
+
+    from .listeners import register_listeners
+
+    with app.app_context():
+        register_listeners()
+
+    _register_blueprints(app)
+    _register_template_helpers(app)
+    _register_errors(app)
+    _register_cli(app)
+
+    with app.app_context():
+        db.create_all()
+        _ensure_columns()
+        setup_fts(app)
+        from .seed import backfill, seed_if_empty
+
+        if not seed_if_empty():
+            backfill()
+
+    _start_scheduler(app)
+    return app
+
+
+def _setup_logging(app):
+    log_dir = Path(app.instance_path) / "logs"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    handler = RotatingFileHandler(log_dir / "app.log", maxBytes=1_000_000, backupCount=3, encoding="utf-8")
+    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+    handler.setLevel(logging.INFO)
+    app.logger.addHandler(handler)
+    app.logger.setLevel(logging.INFO)
+
+
+def _register_blueprints(app):
+    from .admin.routes import bp as admin_bp
+    from .auth.routes import bp as auth_bp
+    from .cases.routes import bp as cases_bp
+    from .employee.routes import bp as employee_bp
+    from .esrm.routes import bp as esrm_bp
+    from .gantt.routes import bp as gantt_bp
+    from .laws.routes import bp as laws_bp
+    from .lifecycle.routes import bp as lifecycle_bp
+
+    for bp in (auth_bp, admin_bp, employee_bp, lifecycle_bp, gantt_bp, cases_bp, laws_bp, esrm_bp):
+        app.register_blueprint(bp)
+
+
+def _register_template_helpers(app):
+    from .i18n import translate
+    from .models import (
+        BASE_DATE_TYPES, PRIORITY_LABELS, SITUATION_TYPES, STATUS_LABELS, STATUS_LABELS_EN, VISA_LEAD_DAYS,
+    )
+    from .utils import dday_label, get_lang, visa_level
+
+    @app.context_processor
+    def inject():
+        lang = get_lang() if current_user.is_authenticated else session.get("lang", "ko")
+        return {
+            "_": lambda s: translate(s, lang),
+            "lang": lang,
+            "today": date.today(),
+            "SITUATION_TYPES": SITUATION_TYPES,
+            "BASE_DATE_TYPES": BASE_DATE_TYPES,
+            "status_label": lambda s: (STATUS_LABELS_EN if lang == "en" else STATUS_LABELS).get(
+                s, translate("임박", lang) if s == "imminent" else s),
+            "dday": dday_label,
+            "visa_level": visa_level,
+            "PRIORITY_LABELS": PRIORITY_LABELS,
+            "VISA_LEAD_DAYS": VISA_LEAD_DAYS,
+            **_notification_context(),
+        }
+
+    @app.template_filter("d")
+    def fmt_date(value):
+        return value.strftime("%Y-%m-%d") if value else "-"
+
+    @app.template_filter("dt")
+    def fmt_dt(value):
+        return value.strftime("%Y-%m-%d %H:%M") if value else "-"
+
+
+def _notification_context():
+    """관리자 상단 종 아이콘·팝업용: 읽지 않은 알림"""
+    if not current_user.is_authenticated or current_user.role != "admin":
+        return {}
+    from .models import Notification, NotificationRead
+
+    read_ids = db.session.query(NotificationRead.notification_id).filter(NotificationRead.user_id == current_user.id)
+    unread = (Notification.query.filter(~Notification.id.in_(read_ids))
+              .order_by(Notification.created_at.desc()).all())
+    recent = Notification.query.order_by(Notification.created_at.desc()).limit(8).all()
+    unread_ids = {n.id for n in unread}
+    return {"notif_unread": unread, "notif_recent": recent, "notif_unread_ids": unread_ids}
+
+
+def _ensure_columns():
+    """기존 DB 에 새 컬럼이 없으면 추가 (간단 마이그레이션)."""
+    wanted = {"checklist_items": [("priority", "VARCHAR(10)")], "laws": [("keywords", "JSON")]}
+    with db.engine.begin() as conn:
+        for table, cols in wanted.items():
+            have = {r[1] for r in conn.execute(text(f"PRAGMA table_info({table})"))}
+            for name, typ in cols:
+                if have and name not in have:
+                    conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {typ}"))
+
+
+def _register_errors(app):
+    for code in (403, 404, 500):
+        def handler(e, code=code):
+            if code == 500:
+                db.session.rollback()
+            return render_template("errors/error.html", code=code), code
+
+        app.register_error_handler(code, handler)
+
+
+def _register_cli(app):
+    @app.cli.command("reset-db")
+    def reset_db():
+        """DB 를 지우고 샘플 데이터를 다시 넣는다: flask --app run reset-db"""
+        from .seed import seed_if_empty
+
+        with db.engine.begin() as conn:
+            conn.execute(text("PRAGMA foreign_keys=OFF"))
+            conn.execute(text("DROP TABLE IF EXISTS cases_fts"))
+            for name in ("cases_ai", "cases_ad", "cases_au"):
+                conn.execute(text(f"DROP TRIGGER IF EXISTS {name}"))
+            db.metadata.drop_all(bind=conn)
+            conn.execute(text("PRAGMA foreign_keys=ON"))
+        mock = Path(app.instance_path) / "esrm_mock.json"
+        if mock.exists():
+            mock.unlink()
+        db.create_all()
+        setup_fts(app)
+        seed_if_empty()
+        print("DB 초기화 및 샘플 데이터 입력 완료")
+
+
+def _start_scheduler(app):
+    if not app.config.get("SCHEDULER_ENABLED") or app.testing:
+        return
+    # 디버그 리로더의 부모 프로세스에서는 시작하지 않는다 (중복 실행 방지)
+    if app.debug and os.environ.get("WERKZEUG_RUN_MAIN") != "true":
+        return
+    try:
+        from apscheduler.schedulers.background import BackgroundScheduler
+    except ImportError:
+        app.logger.warning("APScheduler 미설치: 주기 동기화를 사용하지 않습니다.")
+        return
+
+    from .esrm.service import sync_all
+    from .services import refresh_overdue
+
+    def job_sync():
+        with app.app_context():
+            try:
+                sync_all("scheduler")
+            finally:
+                db.session.remove()
+
+    def job_overdue():
+        with app.app_context():
+            try:
+                refresh_overdue()
+            finally:
+                db.session.remove()
+
+    scheduler = BackgroundScheduler(daemon=True)
+    scheduler.add_job(job_sync, "interval", minutes=app.config["ESRM_SYNC_INTERVAL_MIN"], id="esrm_sync")
+    scheduler.add_job(job_overdue, "cron", hour=0, minute=5, id="overdue_refresh")
+    scheduler.start()
+    app.extensions["scheduler"] = scheduler
+    app.logger.info("스케줄러 시작: ESRM %s분 주기", app.config["ESRM_SYNC_INTERVAL_MIN"])

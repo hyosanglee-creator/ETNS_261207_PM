@@ -1,0 +1,51 @@
+{% extends 'base.html' %}
+{% from 'macros.html' import timeline with context %}
+{% block page_title %}사례 상세{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap gap-2 mb-3">
+  <a href="{{ url_for('cases.index') }}" class="btn btn-sm btn-light"><i class="bi bi-arrow-left"></i> 목록</a>
+  <a href="{{ url_for('cases.form', case_id=case.id) }}" class="btn btn-sm btn-primary"><i class="bi bi-pencil"></i> 수정</a>
+  <form method="post" action="{{ url_for('cases.delete', case_id=case.id) }}" data-confirm="이 사례를 삭제할까요? 삭제 이력은 남습니다." class="ms-auto">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-sm btn-outline-danger">삭제</button></form>
+</div>
+<div class="row g-3">
+  <div class="col-lg-8">
+    <div class="card mb-3">
+      <div class="card-body">
+        <span class="badge text-bg-light border">{{ SITUATION_TYPES.get(case.situation_type, case.situation_type) }}</span>
+        {% if case.outcome == 'success' %}<span class="badge st-done">성공</span>{% elif case.outcome == 'partial' %}<span class="badge st-imminent">부분 성공</span>{% else %}<span class="badge st-overdue">실패</span>{% endif %}
+        <h2 class="h5 mt-2">{{ case.title }}</h2>
+        <div class="small-muted mb-3">{{ case.nationality }} · {{ case.visa_type }} · 발생 {{ case.occurred_on|d }} · 소요 {{ case.duration_days or '-' }}일
+          {% if case.employee %} · 원본 직원 <a href="{{ url_for('admin.employee_detail', emp_id=case.employee_id) }}">{{ case.employee.name_ko }}</a>{% endif %}</div>
+        <h6 class="text-primary">상황</h6><p style="white-space: pre-line">{{ case.description or '-' }}</p>
+        <h6 class="text-primary">대응 내용</h6><p style="white-space: pre-line">{{ case.response or '-' }}</p>
+        <h6 class="text-primary">결과</h6><p style="white-space: pre-line" class="mb-2">{{ case.result or '-' }}</p>
+        {% for t in case.tags or [] %}<span class="doc-chip">#{{ t }}</span>{% endfor %}
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-header">당시 처리 이력</div>
+      <div class="card-body scroll-list">
+        {% if case.employee %}{{ timeline(history) }}{% else %}<p class="small text-muted mb-0">직원과 연결되지 않은 사례라 처리 이력이 없습니다. (체크리스트·업무에서 '사례로 저장'하면 자동 연결됩니다)</p>{% endif %}
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-4">
+    <div class="card mb-3">
+      <div class="card-header">관련 법령</div>
+      <ul class="list-group list-group-flush">
+        {% for l in case.laws %}<li class="list-group-item"><a href="{{ url_for('laws.law_detail', law_id=l.id) }}">{{ l.full_name }}</a>
+          <div class="small">{{ l.summary }}</div>{% if l.deadline_rule %}<div class="small text-danger"><i class="bi bi-alarm"></i> {{ l.deadline_rule }}</div>{% endif %}</li>
+        {% else %}<li class="list-group-item small text-muted">연결된 법령이 없습니다.</li>{% endfor %}
+      </ul>
+    </div>
+    <div class="card">
+      <div class="card-header">비슷한 사례</div>
+      <ul class="list-group list-group-flush">
+        {% for c, s, m in similar %}<li class="list-group-item"><a href="{{ url_for('cases.detail', case_id=c.id) }}">{{ c.title }}</a><div class="small-muted">{{ s }}점 · {{ m|join(', ') }}</div></li>
+        {% else %}<li class="list-group-item small text-muted">-</li>{% endfor %}
+      </ul>
+    </div>
+  </div>
+</div>
+{% endblock %}

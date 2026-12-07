@@ -1,0 +1,69 @@
+{% extends 'base.html' %}
+{% from 'macros.html' import visa_badge with context %}
+{% block page_title %}{{ _('대시보드·생애주기') }}{% endblock %}
+{% block content %}
+{% include 'lifecycle/_nav.html' %}
+
+{# ---------- 핵심 숫자 ---------- #}
+<div class="row g-2 mb-3">
+  <div class="col-6 col-md-3"><div class="kpi"><i class="bi bi-people"></i><div><div class="lbl">{{ '내 담당' if scope == 'mine' else '전체' }} 직원</div><div class="num">{{ kpi.people }}<small>명</small></div></div></div></div>
+  <div class="col-6 col-md-3"><div class="kpi kpi-red"><i class="bi bi-lightning-charge-fill"></i><div><div class="lbl">긴급 업무</div><div class="num">{{ kpi.urgent }}<small>건</small></div></div></div></div>
+  <div class="col-6 col-md-3"><div class="kpi kpi-dark"><i class="bi bi-alarm"></i><div><div class="lbl">기한 지난 업무</div><div class="num">{{ kpi.overdue }}<small>건</small></div></div></div></div>
+  <div class="col-6 col-md-3"><div class="kpi kpi-orange"><i class="bi bi-passport"></i><div><div class="lbl">비자 만료 {{ VISA_LEAD_DAYS }}일 이내</div><div class="num">{{ kpi.visa }}<small>명</small></div></div></div></div>
+</div>
+
+<div class="row g-3">
+  {# ---------- 왼쪽: 단계(카테고리)별 직원 ---------- #}
+  <div class="col-lg-4 col-xl-3">
+    <div class="card people-panel">
+      <div class="card-body pb-2">
+        <div class="btn-group btn-group-sm w-100 mb-2">
+          <a href="{{ url_for('admin.dashboard', scope='mine') }}" class="btn {{ 'btn-dark' if scope == 'mine' else 'btn-outline-dark' }}">내 담당 ({{ mine_count }})</a>
+          <a href="{{ url_for('admin.dashboard', scope='all') }}" class="btn {{ 'btn-dark' if scope == 'all' else 'btn-outline-dark' }}">전체</a>
+        </div>
+        <input type="search" id="peopleSearch" class="form-control form-control-sm" placeholder="이름·국적·비자 검색">
+      </div>
+      <div class="people-list" id="peopleList">
+      {% for st, members in groups %}
+        <div class="people-group" style="--stage-color: {{ st.color }}">
+          <div class="people-group-head"><span class="num">{{ loop.index }}</span> {{ st.label(lang) }} <span class="ms-auto cnt">{{ members|length }}</span></div>
+          {% for e in members %}{% set sm = summaries[e.id] %}
+          <a href="{{ url_for('admin.dashboard', scope=scope, emp=e.id) }}" class="person {{ 'active' if e.id == selected }}" data-emp="{{ e.id }}"
+             data-search="{{ e.name_ko }} {{ e.name_en }} {{ e.nationality }} {{ e.visa_type }} {{ e.emp_no }}">
+            <span class="avatar" style="background: {{ st.color }}">{{ e.name_ko[:1] }}</span>
+            <span class="flex-grow-1 min-w-0">
+              <span class="d-flex align-items-center gap-1"><b class="text-truncate">{{ e.name_ko }}</b>
+                {% if sm.urgent %}<span class="badge pr-urgent ms-auto" title="긴급 업무"><i class="bi bi-lightning-charge-fill"></i>{{ sm.urgent }}</span>{% endif %}</span>
+              <span class="small-muted d-block text-truncate">{{ e.nationality }} · {{ e.visa_type }} · 비자 {{ dday(e.visa_expiry) }}</span>
+              <span class="mini-progress"><span style="width: {{ sm.pct }}%"></span></span>
+            </span>
+          </a>
+          {% else %}<div class="people-empty">해당 단계 직원 없음</div>{% endfor %}
+        </div>
+      {% endfor %}
+      </div>
+    </div>
+  </div>
+
+  {# ---------- 오른쪽: 선택한 직원의 생애주기 ---------- #}
+  <div class="col-lg-8 col-xl-9">
+    <div id="journey">
+      {% if j %}{% include 'admin/_journey.html' %}{% else %}
+      <div class="card card-body text-center text-muted py-5"><i class="bi bi-person fs-1"></i>{{ '담당 직원이 없습니다. 전체 보기로 전환해 보세요.' if scope == 'mine' else '등록된 직원이 없습니다.' }}</div>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/mini-gantt.js') }}"></script>
+<script src="{{ url_for('static', filename='js/journey.js') }}"></script>
+<script>
+initJourney({
+  panelUrl: (id, stage) => `{{ url_for('admin.dashboard') }}/employee/${id}` + (stage ? `?stage=${stage}` : ""),
+  statusUrl: (itemId) => "{{ url_for('lifecycle.api_item_status', item_id=0) }}".replace("/0/", `/${itemId}/`),
+  scope: "{{ scope }}",
+});
+</script>
+{% endblock %}

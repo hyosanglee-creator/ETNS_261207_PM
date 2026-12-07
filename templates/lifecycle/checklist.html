@@ -1,0 +1,108 @@
+{% extends 'base.html' %}
+{% from 'macros.html' import status_badge, progress_bar, stage_steps, priority_badge, dday_badge, visa_rule_note with context %}
+{% block page_title %}{{ emp.name_ko }} 체크리스트{% endblock %}
+{% block content %}
+<div class="card mb-3"><div class="card-body">
+  {{ stage_steps(stages|selectattr('is_active')|list, emp.current_stage_id) }}
+  <div class="d-flex flex-wrap align-items-center gap-3 mt-3">
+    <div class="flex-grow-1">현재 단계 <b>{{ emp.stage.name_ko if emp.stage else '-' }}</b> · {{ done }}/{{ total }} 완료 ({{ pct }}%)<div class="mt-1" style="max-width: 420px">{{ progress_bar(pct, 10) }}</div></div>
+    <a href="{{ url_for('admin.employee_detail', emp_id=emp.id) }}" class="btn btn-sm btn-light"><i class="bi bi-person"></i> 직원 상세</a>
+    <a href="{{ url_for('gantt.employee_gantt', emp_id=emp.id) }}" class="btn btn-sm btn-light"><i class="bi bi-bar-chart-steps"></i> 간트차트</a>
+    <form method="post" action="{{ url_for('lifecycle.advance', emp_id=emp.id) }}" class="d-flex gap-1" data-confirm="선택한 단계로 수동 전환할까요? 새 단계 체크리스트가 생성됩니다.">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <select name="stage_id" class="form-select form-select-sm">{% for s in stages if s.is_active %}<option value="{{ s.id }}" {{ 'selected' if next_st and s.id == next_st.id }}>{{ s.order_no }}. {{ s.name_ko }}</option>{% endfor %}</select>
+      <button class="btn btn-sm btn-outline-primary text-nowrap">단계 전환</button>
+    </form>
+  </div>
+</div></div>
+
+{% for key, items in groups.items()|sort(attribute='0') %}
+{% if key[0] == 'stage' %}{% set st = stage_map.get(key[1]) %}{% endif %}
+<div class="card mb-3">
+  <div class="card-header d-flex justify-content-between">
+    {% if key[0] == 'stage' %}
+      <span><span class="legend-dot" style="background: {{ st.color if st else '#999' }}"></span> {{ st.order_no if st }}. {{ st.name_ko if st else '-' }}{% if st and st.id == emp.current_stage_id %} <span class="badge text-bg-primary">현재 단계</span>{% endif %}</span>
+    {% else %}
+      {% set sit = items[0].situation %}
+      <span><i class="bi bi-life-preserver text-danger"></i> 상황 대응: <a href="{{ url_for('laws.situation_detail', sit_id=sit.id) }}">{{ SITUATION_TYPES.get(sit.situation_type) }}</a> ({{ sit.occurred_on|d }})</span>
+    {% endif %}
+    <span class="small text-muted">{{ items|selectattr('status', 'equalto', 'done')|list|length }} / {{ items|length }}</span>
+  </div>
+  <div class="list-group list-group-flush">
+  {% for i in items %}
+    {% set ds = i.display_status %}
+    <div class="list-group-item {{ 'row-overdue' if ds == 'overdue' else ('row-imminent' if ds == 'imminent') }}">
+      <div class="d-flex flex-wrap gap-2 justify-content-between">
+        <div class="flex-grow-1" style="min-width: 260px">
+          {{ priority_badge(i) }} {{ dday_badge(i.due_date, i.status == 'done') }} {{ status_badge(ds) }} <b>{{ i.title }}</b> {{ visa_rule_note(i) }}
+          {% if i.base_date_missing %}<span class="badge text-bg-light border" title="기준일이 입력되지 않아 단계 시작일로 계산했습니다">기준일 미입력</span>{% endif %}
+          {% if i.template and i.template.needs_review %}<span class="badge text-bg-warning">법령 개정 검토 필요</span>{% endif %}
+          <div class="small-muted">기한 {{ i.due_date|d }}{% if i.status != 'done' %} ({{ dday(i.due_date) }}){% endif %} · 담당 {{ i.assignee.display_name if i.assignee else '-' }}{% if i.completed_at %} · 완료 {{ i.completed_at|d }}{% endif %}{% if i.task %} · 업무 진행률 {{ i.task.progress }}%{% endif %}</div>
+          {% if i.description %}<div class="small mt-1">{{ i.description }}</div>{% endif %}
+          <div class="mt-1 small">
+            {% for d in i.required_docs or [] %}<span class="doc-chip">{{ d }}</span>{% endfor %}
+            {% if i.law %}<a href="#" data-bs-toggle="modal" data-bs-target="#law{{ i.id }}" class="ms-1"><i class="bi bi-bank"></i> {{ i.law.full_name }}</a>{% endif %}
+            {% if i.guide_url %}<a href="{{ i.guide_url }}" target="_blank" rel="noopener" class="ms-2"><i class="bi bi-box-arrow-up-right"></i> 처리 방법</a>{% endif %}
+          </div>
+          {% if i.documents %}<div class="small mt-1">첨부: {% for d in i.documents %}<a href="{{ url_for('lifecycle.document', doc_id=d.id) }}" class="me-2"><i class="bi bi-paperclip"></i> {{ d.doc_name }}</a>{% endfor %}</div>{% endif %}
+          {% if i.memo %}<div class="small mt-1 text-secondary"><i class="bi bi-sticky"></i> {{ i.memo }}</div>{% endif %}
+        </div>
+        <div class="d-flex flex-wrap gap-1 align-items-start">
+          <form method="post" action="{{ url_for('lifecycle.item_status', item_id=i.id) }}" class="btn-group btn-group-sm">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button name="status" value="pending" class="btn btn-outline-secondary {{ 'active' if i.status == 'pending' }}">대기</button>
+            <button name="status" value="in_progress" class="btn btn-outline-primary {{ 'active' if i.status == 'in_progress' }}">진행</button>
+            <button name="status" value="done" class="btn btn-outline-success {{ 'active' if i.status == 'done' }}">완료</button>
+          </form>
+          <button class="btn btn-sm btn-light" data-bs-toggle="collapse" data-bs-target="#edit{{ i.id }}"><i class="bi bi-three-dots"></i></button>
+          {% if i.status == 'done' %}<a href="{{ url_for('cases.form', item=i.id) }}" class="btn btn-sm btn-outline-dark"><i class="bi bi-journal-plus"></i> 사례로 저장</a>{% endif %}
+        </div>
+      </div>
+      <div class="collapse mt-2" id="edit{{ i.id }}">
+        <div class="row g-2">
+          <form method="post" action="{{ url_for('lifecycle.item_edit', item_id=i.id) }}" class="col-md-8 d-flex flex-wrap gap-2 align-items-end">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <div><label class="form-label small mb-0">기한</label><input type="date" name="due_date" value="{{ i.due_date.isoformat() if i.due_date }}" class="form-control form-control-sm"></div>
+            <div><label class="form-label small mb-0">우선순위</label><select name="priority" class="form-select form-select-sm"><option value="">자동</option>{% for k, v in PRIORITY_LABELS.items() %}<option value="{{ k }}" {{ 'selected' if i.priority == k }}>{{ v }}</option>{% endfor %}</select></div>
+            <div class="flex-grow-1"><label class="form-label small mb-0">메모 (처리 내용)</label><input name="memo" value="{{ i.memo or '' }}" class="form-control form-control-sm"></div>
+            <button class="btn btn-sm btn-primary">저장</button>
+          </form>
+          <form method="post" action="{{ url_for('lifecycle.item_upload', item_id=i.id) }}" enctype="multipart/form-data" class="col-md-4 d-flex gap-1 align-items-end">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="file" name="file" class="form-control form-control-sm" accept=".pdf,.jpg,.jpeg,.png" required>
+            <button class="btn btn-sm btn-outline-secondary text-nowrap"><i class="bi bi-paperclip"></i> 첨부</button>
+          </form>
+        </div>
+      </div>
+      {% if i.law %}
+      <div class="modal fade" id="law{{ i.id }}" tabindex="-1"><div class="modal-dialog"><div class="modal-content">
+        <div class="modal-header"><h5 class="modal-title">{{ i.law.full_name }}</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+        <div class="modal-body"><p>{{ i.law.summary }}</p>
+          {% if i.law.deadline_rule %}<p class="mb-1"><b>기한:</b> {{ i.law.deadline_rule }}</p>{% endif %}
+          <p class="small text-muted mb-0">시행 {{ i.law.enforced_on|d }} · 개정 {{ i.law.amended_on|d }}</p></div>
+        <div class="modal-footer">{% if i.law.source_url %}<a href="{{ i.law.source_url }}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-primary">원문 보기</a>{% endif %}
+          <a href="{{ url_for('laws.law_detail', law_id=i.law_id) }}" class="btn btn-sm btn-primary">법령 상세</a></div>
+      </div></div></div>
+      {% endif %}
+    </div>
+  {% endfor %}
+  </div>
+</div>
+{% endfor %}
+
+{% if stage_complete and next_st %}
+<div class="modal fade" id="advanceModal" tabindex="-1"><div class="modal-dialog"><div class="modal-content">
+  <div class="modal-header"><h5 class="modal-title"><i class="bi bi-check2-all text-success"></i> 단계 완료</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+  <div class="modal-body">'{{ emp.stage.name_ko }}' 단계의 모든 항목이 완료되었습니다.<br>다음 단계 <b>'{{ next_st.name_ko }}'</b>(으)로 전환하시겠습니까?<div class="small text-muted mt-2">전환하면 새 단계 체크리스트와 간트 업무가 자동으로 생성됩니다.</div></div>
+  <div class="modal-footer">
+    <button class="btn btn-light" data-bs-dismiss="modal">나중에</button>
+    <form method="post" action="{{ url_for('lifecycle.advance', emp_id=emp.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="stage_id" value="{{ next_st.id }}"><button class="btn btn-success">전환</button></form>
+  </div>
+</div></div></div>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+{% if stage_complete and next_st and request.args.get('ask_advance') %}
+<script>document.addEventListener("DOMContentLoaded", () => new bootstrap.Modal(document.getElementById("advanceModal")).show());</script>
+{% endif %}
+{% endblock %}

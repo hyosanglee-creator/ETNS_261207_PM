@@ -1,0 +1,25 @@
+{% extends 'base.html' %}
+{% from 'macros.html' import visa_badge, progress_bar with context %}
+{% block page_title %}{{ _('생애주기') }}{% endblock %}
+{% block content %}
+{% include 'lifecycle/_nav.html' %}
+<div class="board">
+  {% for s in stages %}
+  <div class="board-col" style="--stage-color: {{ s.color }}">
+    <h6 class="d-flex justify-content-between"><span>{{ s.order_no }}. {{ s.name_ko }}</span><span class="badge text-bg-light">{{ cols.get(s.id, [])|length }}</span></h6>
+    {% for e in cols.get(s.id, []) %}
+      {% set p = progress[e.id] %}
+      <div class="board-card">
+        <div class="d-flex justify-content-between"><a href="{{ url_for('admin.employee_detail', emp_id=e.id) }}" class="fw-semibold">{{ e.name_ko }}</a>{{ visa_badge(e.visa_expiry) }}</div>
+        <div class="small-muted">{{ e.nationality }} · {{ e.visa_type }} · {{ e.department }}</div>
+        <div class="mt-2">{{ progress_bar(p[0], 6) }}</div>
+        <div class="d-flex justify-content-between align-items-center mt-1">
+          <a href="{{ url_for('lifecycle.checklist', emp_id=e.id) }}" class="small">체크리스트 {{ p[1] }}/{{ p[2] }}</a>
+          {% if complete[e.id] and not loop.last %}<span class="badge st-done" title="모든 항목 완료 – 다음 단계 전환 가능">전환 가능</span>{% endif %}
+        </div>
+      </div>
+    {% else %}<div class="small text-muted p-2">해당 직원 없음</div>{% endfor %}
+  </div>
+  {% endfor %}
+</div>
+{% endblock %}

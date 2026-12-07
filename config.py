@@ -1,0 +1,58 @@
+"""애플리케이션 설정. 민감 정보는 .env 파일로 덮어쓴다."""
+import os
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+BASE_DIR = Path(__file__).resolve().parent
+load_dotenv(BASE_DIR / ".env")
+
+INSTANCE_DIR = BASE_DIR / "instance"
+UPLOAD_DIR = BASE_DIR / "uploads"
+
+
+def _bool(name, default=False):
+    return os.getenv(name, str(default)).lower() in ("1", "true", "yes", "on")
+
+
+class Config:
+    SECRET_KEY = os.getenv("SECRET_KEY", "dev-secret-change-me")
+    SQLALCHEMY_DATABASE_URI = os.getenv(
+        "DATABASE_URL", "sqlite:///" + (INSTANCE_DIR / "app.db").as_posix()
+    )
+    SQLALCHEMY_TRACK_MODIFICATIONS = False
+    UPLOAD_FOLDER = str(UPLOAD_DIR)
+    MAX_CONTENT_LENGTH = 10 * 1024 * 1024  # 10MB
+    ALLOWED_EXTENSIONS = {"pdf", "jpg", "jpeg", "png"}
+    WTF_CSRF_TIME_LIMIT = None
+
+    # ESRM 연동: mock | real  (real 이고 URL/KEY 가 모두 있으면 실제 API 사용)
+    ESRM_MODE = os.getenv("ESRM_MODE", "mock")
+    ESRM_BASE_URL = os.getenv("ESRM_BASE_URL", "")
+    ESRM_API_KEY = os.getenv("ESRM_API_KEY", "")
+    ESRM_TIMEOUT = int(os.getenv("ESRM_TIMEOUT", "10"))
+    ESRM_SYNC_INTERVAL_MIN = int(os.getenv("ESRM_SYNC_INTERVAL_MIN", "10"))
+    ESRM_MOCK_FAIL_RATE = float(os.getenv("ESRM_MOCK_FAIL_RATE", "0.1"))
+    ESRM_AUTO_PUSH = _bool("ESRM_AUTO_PUSH", True)
+
+    # 국가법령정보센터 Open API (law.go.kr) 인증값 OC
+    LAW_API_OC = os.getenv("LAW_API_OC", "")
+
+    # (선택) AI 요약·추천
+    AI_API_KEY = os.getenv("AI_API_KEY", "")
+    AI_MODEL = os.getenv("AI_MODEL", "claude-opus-5-5")
+
+    VISA_ALERT_DAYS = [30, 60, 90]
+    DEFAULT_LANGUAGE = "ko"
+    SCHEDULER_ENABLED = _bool("SCHEDULER_ENABLED", True)
+
+
+class DevelopmentConfig(Config):
+    DEBUG = True
+
+
+class TestingConfig(Config):
+    TESTING = True
+    WTF_CSRF_ENABLED = False
+    SCHEDULER_ENABLED = False
+    SQLALCHEMY_DATABASE_URI = "sqlite:///:memory:"

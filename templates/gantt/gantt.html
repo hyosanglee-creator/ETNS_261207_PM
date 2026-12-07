@@ -1,0 +1,159 @@
+{% extends 'base.html' %}
+{% block head %}<link href="https://cdn.jsdelivr.net/npm/frappe-gantt@0.6.1/dist/frappe-gantt.css" rel="stylesheet">{% endblock %}
+{% block page_title %}{% if emp %}{{ emp.name_ko }} {{ _('업무 일정') }}{% else %}{{ _('간트차트') }} · 전체 업무{% endif %}{% endblock %}
+{% block content %}
+{% set a = args %}
+{% if not readonly %}
+<form class="card card-body mb-3 filter-bar" id="filterForm">
+  <div class="row g-2 align-items-end">
+    {% if not emp %}
+    <div class="col-6 col-md-2"><label class="form-label small mb-1">직원</label><select name="employee" class="form-select form-select-sm"><option value="">전체</option>{% for e in opts.employees %}<option value="{{ e.id }}" {{ 'selected' if a.get('employee') == e.id|string }}>{{ e.name_ko }}</option>{% endfor %}</select></div>
+    <div class="col-6 col-md-2"><label class="form-label small mb-1">부서</label><select name="department" class="form-select form-select-sm"><option value="">전체</option>{% for d in opts.departments %}<option {{ 'selected' if a.get('department') == d }}>{{ d }}</option>{% endfor %}</select></div>
+    {% endif %}
+    <div class="col-6 col-md-2"><label class="form-label small mb-1">단계</label><select name="stage" class="form-select form-select-sm"><option value="">전체</option>{% for s in opts.stages %}<option value="{{ s.id }}" {{ 'selected' if a.get('stage') == s.id|string }}>{{ s.name_ko }}</option>{% endfor %}</select></div>
+    <div class="col-6 col-md-2"><label class="form-label small mb-1">담당자</label><select name="assignee" class="form-select form-select-sm"><option value="">전체</option>{% for u in opts.assignees %}<option value="{{ u.id }}" {{ 'selected' if a.get('assignee') == u.id|string }}>{{ u.display_name }}</option>{% endfor %}</select></div>
+    <div class="col-6 col-md-auto"><label class="form-label small mb-1">기간</label>
+      <div class="d-flex gap-1"><input type="date" name="start" value="{{ defaults.start }}" class="form-control form-control-sm"><input type="date" name="end" value="{{ defaults.end }}" class="form-control form-control-sm"></div></div>
+    <div class="col-12 col-md-auto d-flex gap-1"><button class="btn btn-sm btn-primary"><i class="bi bi-funnel"></i> 적용</button>
+      <a href="{{ request.path }}" class="btn btn-sm btn-light">초기화</a>
+      <button type="button" class="btn btn-sm btn-outline-success" data-bs-toggle="modal" data-bs-target="#newTask"><i class="bi bi-plus"></i> 업무 추가</button></div>
+  </div>
+</form>
+{% endif %}
+
+<div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+  <div class="btn-group btn-group-sm" id="viewModes">
+    <button class="btn btn-outline-primary" data-mode="Day">{{ _('일') }}</button>
+    <button class="btn btn-outline-primary active" data-mode="Week">{{ _('주') }}</button>
+    <button class="btn btn-outline-primary" data-mode="Month">{{ _('월') }}</button>
+  </div>
+  <span class="small ms-2">
+    <span class="legend-dot" style="background: var(--c-done)"></span>{{ _('완료') }}
+    <span class="legend-dot ms-2" style="background: var(--c-progress)"></span>{{ _('진행') }}
+    <span class="legend-dot ms-2" style="background: var(--c-imminent)"></span>{{ _('임박') }}
+    <span class="legend-dot ms-2" style="background: var(--c-overdue)"></span>{{ _('지연') }}
+    <span class="legend-dot ms-2" style="background: var(--c-pending)"></span>{{ _('대기') }}
+  </span>
+  <span class="ms-auto small text-muted">{% if readonly %}<i class="bi bi-lock"></i> {{ _('읽기 전용') }}{% else %}막대를 끌어 일정 변경 · 막대 아래 핸들로 진행률 변경{% endif %}</span>
+</div>
+
+<div class="gantt-wrap {{ 'gantt-readonly' if readonly }} mb-3"><svg id="gantt"></svg><div id="ganttEmpty" class="text-center text-muted py-5 d-none">표시할 업무가 없습니다.</div></div>
+
+<div class="card">
+  <div class="card-header small">{{ _('업무') }} 목록</div>
+  <div class="table-responsive" style="max-height: 360px">
+    <table class="table table-sm align-middle mb-0">
+      <thead><tr>{% if not emp %}<th>{{ _('직원') }}</th>{% endif %}<th>{{ _('업무') }}</th><th>{{ _('단계') }}</th><th>{{ _('시작일') }}</th><th>{{ _('종료일') }}</th><th>{{ _('진행률') }}</th><th>{{ _('상태') }}</th><th>{{ _('담당자') }}</th>{% if not readonly %}<th></th>{% endif %}</tr></thead>
+      <tbody id="taskTable"></tbody>
+    </table>
+  </div>
+</div>
+
+{% if not readonly %}
+<div class="modal fade" id="newTask" tabindex="-1"><div class="modal-dialog"><form method="post" action="{{ url_for('gantt.task_new') }}" class="modal-content">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="modal-header"><h5 class="modal-title">업무 추가</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+  <div class="modal-body row g-2">
+    <div class="col-12"><label class="form-label small">직원</label><select name="employee_id" class="form-select" required>{% for e in opts.employees %}<option value="{{ e.id }}" {{ 'selected' if emp and emp.id == e.id }}>{{ e.name_ko }}</option>{% endfor %}</select></div>
+    <div class="col-12"><label class="form-label small">업무명</label><input name="name" class="form-control" required></div>
+    <div class="col-6"><label class="form-label small">시작일</label><input type="date" name="start_date" class="form-control" value="{{ today.isoformat() }}" required></div>
+    <div class="col-6"><label class="form-label small">종료일</label><input type="date" name="end_date" class="form-control" value="{{ today.isoformat() }}" required></div>
+    <div class="col-12"><label class="form-label small">담당자</label><select name="assignee_id" class="form-select"><option value="">직원의 담당 관리자</option>{% for u in opts.assignees %}<option value="{{ u.id }}">{{ u.display_name }}</option>{% endfor %}</select></div>
+  </div>
+  <div class="modal-footer"><button class="btn btn-primary">추가</button></div>
+</form></div></div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/frappe-gantt@0.6.1/dist/frappe-gantt.min.js"></script>
+<script>
+const READONLY = {{ 'true' if readonly else 'false' }};
+const STATUS_LABEL = {done: "{{ _('완료') }}", in_progress: "{{ _('진행') }}", imminent: "{{ _('임박') }}", overdue: "{{ _('지연') }}", pending: "{{ _('대기') }}"};
+const params = new URLSearchParams(window.location.search);
+{% if emp %}params.set("employee", "{{ emp.id }}");{% else %}
+if (!params.get("start")) params.set("start", "{{ defaults.start }}");
+if (!params.get("end")) params.set("end", "{{ defaults.end }}");{% endif %}
+let gantt = null, viewMode = "Week", tasks = [];
+
+function fmt(d) {
+  const z = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`;
+}
+function esc(s) { const d = document.createElement("div"); d.textContent = s ?? ""; return d.innerHTML; }
+
+function renderTable() {
+  const tb = document.getElementById("taskTable");
+  tb.innerHTML = tasks.map((t) => `<tr>
+    {% if not emp %}<td class="nowrap"><a href="{{ url_for('gantt.index') }}employee/${t.employee_id}">${esc(t.employee)}</a></td>{% endif %}
+    <td>${esc(t.name.replace(/^\[[^\]]*\]\s*/, ""))}</td><td class="small">${esc(t.stage)}</td>
+    <td class="nowrap">${t.start}</td><td class="nowrap">${t.end}</td><td>${t.progress}%</td>
+    <td><span class="badge st-${t.status}">${STATUS_LABEL[t.status] || t.status}</span></td><td class="small">${esc(t.assignee)}</td>
+    ${READONLY ? "" : `<td class="nowrap">${t.checklist_item_id ? `<a class="btn btn-sm btn-light" href="{{ url_for('cases.form') }}?task=${t.task_id}" title="사례로 저장"><i class="bi bi-journal-plus"></i></a>` : ""}</td>`}
+  </tr>`).join("") || `<tr><td colspan="9" class="text-center text-muted py-3">-</td></tr>`;
+}
+
+function popup(task) {
+  const t = tasks.find((x) => x.id === task.id) || task;
+  return `<div class="gantt-popup"><b>${esc(t.name)}</b><br>
+    ${t.start} ~ ${t.end} · ${t.progress}%<br>
+    <span class="badge st-${t.status}">${STATUS_LABEL[t.status] || ""}</span> ${esc(t.assignee || "")}<br>
+    ${t.checklist_item_id ? '<span class="small text-muted">체크리스트와 연결됨</span>' : ""}</div>`;
+}
+
+async function save(task, payload) {
+  try {
+    const r = await apiFetch(`{{ url_for('gantt.index') }}api/tasks/${task.task_id}`, "PATCH", payload);
+    showToast(r.warning ? `저장됨 · 주의: ${r.warning}` : "저장되었습니다 (체크리스트·이력·ESRM 반영)", r.warning ? "warning" : "success");
+    const i = tasks.findIndex((x) => x.id === task.id);
+    if (i >= 0) { tasks[i] = { ...tasks[i], ...r.task, name: tasks[i].name }; }
+    draw();
+  } catch (e) {
+    showToast(e.message, "danger");
+    load();
+  }
+}
+
+function draw() {
+  renderTable();
+  const empty = document.getElementById("ganttEmpty"), svg = document.getElementById("gantt");
+  if (!tasks.length || typeof Gantt === "undefined") {
+    empty.classList.remove("d-none"); svg.classList.add("d-none");
+    if (typeof Gantt === "undefined" && tasks.length) empty.textContent = "간트 라이브러리를 불러오지 못했습니다 (인터넷 연결 확인). 아래 목록을 참고하세요.";
+    return;
+  }
+  empty.classList.add("d-none"); svg.classList.remove("d-none");
+  svg.innerHTML = "";
+  gantt = new Gantt("#gantt", tasks.map((t) => ({ ...t })), {
+    view_mode: viewMode, date_format: "YYYY-MM-DD", bar_height: 22, padding: 16, language: "en",
+    custom_popup_html: popup,
+    on_date_change: (task, start, end) => { if (!READONLY) save(task, { start: fmt(start), end: fmt(end) }); },
+    on_progress_change: (task, progress) => { if (!READONLY) save(task, { progress: Math.round(progress) }); },
+  });
+  scrollToToday();
+}
+
+function scrollToToday() {
+  try {
+    const hours = (Date.now() - gantt.gantt_start.getTime()) / 36e5;
+    const x = (hours / gantt.options.step) * gantt.options.column_width - 120;
+    const box = document.getElementById("gantt").parentElement;
+    box.scrollLeft = Math.max(0, x);
+  } catch (e) { /* 라이브러리 버전 차이 */ }
+}
+
+async function load() {
+  try {
+    tasks = await apiFetch(`{{ url_for('gantt.api_tasks') }}?${params.toString()}`);
+  } catch (e) { showToast(e.message, "danger"); tasks = []; }
+  draw();
+}
+
+document.querySelectorAll("#viewModes button").forEach((b) => b.addEventListener("click", () => {
+  document.querySelectorAll("#viewModes button").forEach((x) => x.classList.remove("active"));
+  b.classList.add("active"); viewMode = b.dataset.mode;
+  if (gantt) gantt.change_view_mode(viewMode); else draw();
+}));
+load();
+</script>
+{% endblock %}

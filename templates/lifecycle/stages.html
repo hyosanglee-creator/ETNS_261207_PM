@@ -1,0 +1,46 @@
+{% extends 'base.html' %}
+{% block page_title %}생애주기 단계 정의{% endblock %}
+{% block content %}
+{% include 'lifecycle/_nav.html' %}
+<div class="card mb-3">
+  <div class="table-responsive">
+    <table class="table align-middle mb-0">
+      <thead><tr><th style="width:70px">순서</th><th style="width:120px">코드</th><th>단계명(한글)</th><th>단계명(영문)</th><th>설명</th><th style="width:70px">색</th><th>인원</th><th></th></tr></thead>
+      <tbody>
+      {% for s in stages %}
+        <tr class="{{ 'text-muted' if not s.is_active }}">
+          {% set fid = 'stage' ~ s.id %}
+          <td><input form="{{ fid }}" name="order_no" type="number" value="{{ s.order_no }}" class="form-control form-control-sm"></td>
+          <td><input form="{{ fid }}" name="code" value="{{ s.code }}" class="form-control form-control-sm"></td>
+          <td><input form="{{ fid }}" name="name_ko" value="{{ s.name_ko }}" class="form-control form-control-sm"></td>
+          <td><input form="{{ fid }}" name="name_en" value="{{ s.name_en or '' }}" class="form-control form-control-sm"></td>
+          <td><input form="{{ fid }}" name="description" value="{{ s.description or '' }}" class="form-control form-control-sm"></td>
+          <td><input form="{{ fid }}" name="color" type="color" value="{{ s.color }}" class="form-control form-control-color form-control-sm"></td>
+          <td>{{ usage[s.id] }}</td>
+          <td class="nowrap">
+            <form method="post" id="{{ fid }}" class="d-inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="id" value="{{ s.id }}"><button class="btn btn-sm btn-primary">저장</button></form>
+            <form method="post" action="{{ url_for('lifecycle.stage_toggle', sid=s.id) }}" class="d-inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button class="btn btn-sm {{ 'btn-outline-secondary' if s.is_active else 'btn-outline-success' }}">{{ '비활성화' if s.is_active else '활성화' }}</button></form>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+<div class="card">
+  <div class="card-header">단계 추가</div>
+  <div class="card-body">
+    <form method="post" class="row g-2 align-items-end">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="col-md-1"><label class="form-label small">순서</label><input name="order_no" type="number" value="{{ stages|length + 1 }}" class="form-control form-control-sm"></div>
+      <div class="col-md-2"><label class="form-label small">코드</label><input name="code" class="form-control form-control-sm" required placeholder="예: LEAVE"></div>
+      <div class="col-md-2"><label class="form-label small">단계명(한글)</label><input name="name_ko" class="form-control form-control-sm" required></div>
+      <div class="col-md-2"><label class="form-label small">단계명(영문)</label><input name="name_en" class="form-control form-control-sm"></div>
+      <div class="col-md-3"><label class="form-label small">설명</label><input name="description" class="form-control form-control-sm"></div>
+      <div class="col-md-1"><label class="form-label small">색</label><input name="color" type="color" value="#0d6efd" class="form-control form-control-color form-control-sm"></div>
+      <div class="col-md-1"><button class="btn btn-sm btn-success w-100">추가</button></div>
+    </form>
+  </div>
+</div>
+{% endblock %}

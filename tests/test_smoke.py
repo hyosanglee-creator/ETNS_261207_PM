@@ -1,0 +1,364 @@
+"""전체 기능 점검 테스트: python -m pytest -q tests"""
+import io
+import re
+from datetime import date, timedelta
+
+import pytest
+
+from app import create_app
+from app.extensions import db
+from app.models import (
+    ActivityLog, Case, ChecklistItem, ChecklistTemplate, Employee, ESRMSyncLog, Law, Situation, Task, User,
+)
+from config import TestingConfig
+
+
+@pytest.fixture()
+def app(tmp_path):
+    app = create_app(TestingConfig)
+    app.config["ESRM_MOCK_FAIL_RATE"] = 0.0
+    app.config["UPLOAD_FOLDER"] = str(tmp_path)
+    yield app
+    with app.app_context():
+        db.session.remove()
+        db.engine.dispose()  # 메모리 DB 는 연결을 닫으면 사라진다
+
+
+@pytest.fixture()
+def client(app):
+    return app.test_client()
+
+
+def login(client, role="admin", login_id="admin", pw="1234"):
+    return client.post(f"/{role}/login", data={"login_id": login_id, "password": pw}, follow_redirects=False)
+
+
+def test_auth_and_permissions(client):
+    assert client.get("/admin/dashboard").status_code == 302  # 미로그인 차단
+    assert client.get("/gantt/api/tasks").status_code in (302, 401)
+    r = login(client, "admin", "emp001")  # 직원 계정으로 관리자 로그인 시도
+    assert r.status_code == 200 and "직원 로그인".encode() in r.data
+    assert login(client, "employee", "emp001").status_code == 302
+    assert client.get("/admin/dashboard").status_code == 403
+    assert client.get("/admin/employees/2").status_code == 403
+    assert client.get("/lifecycle/checklist/2").status_code == 403
+    assert client.get("/gantt/employee/2").status_code == 403
+    assert client.get("/gantt/employee/1").status_code == 200
+    tasks = client.get("/gantt/api/tasks?employee=2").get_json()
+    assert tasks and all(t["employee_id"] == 1 for t in tasks)  # 본인 업무만
+    assert client.patch("/gantt/api/tasks/1", json={"progress": 50}).status_code == 403
+    client.get("/logout")
+    assert login(client, "employee", "admin").status_code == 200  # 관리자 계정은 직원 화면 불가
+    assert login(client, "admin", "admin", "wrong").status_code == 200
+
+
+ADMIN_PAGES = [
+    "/admin/dashboard", "/admin/api/stage-counts", "/admin/employees", "/admin/employees?q=응우옌&sort=visa&dir=desc",
+    "/admin/employees?nationality=베트남&visa_type=E-9&stage=4&inactive=1", "/admin/employees/new",
+    "/admin/employees/1", "/admin/employees/1/edit", "/admin/employees/export", "/admin/employees/import",
+    "/admin/employees/import/template", "/admin/logs", "/admin/logs?source=esrm&start=2020-01-01",
+    "/admin/logs/export", "/admin/inquiries", "/admin/inquiries?status=all",
+    "/lifecycle/board", "/lifecycle/stages", "/lifecycle/templates", "/lifecycle/templates?review=1",
+    "/lifecycle/templates/new", "/lifecycle/templates/1/edit", "/lifecycle/checklist/1",
+    "/gantt/", "/gantt/employee/1", "/gantt/api/tasks", "/gantt/api/tasks?department=생산1팀&start=2020-01-01&end=2035-01-01",
+    "/cases/", "/cases/?q=이탈 신고", "/cases/?situation_type=ABSCOND&visa=E-9", "/cases/new", "/cases/1",
+    "/cases/1/edit", "/cases/api/similar?type=VISA_EXPIRY&visa=E-9", "/laws", "/laws/new", "/laws/1",
+    "/laws/1/edit", "/laws/review", "/playbooks", "/playbooks/new", "/playbooks/1/edit", "/situations",
+    "/situations/new", "/situations/1", "/esrm/", "/esrm/?status=failed", "/password",
+    "/admin/overview", "/admin/dashboard?scope=all", "/admin/dashboard?scope=mine&emp=3&stage=1",
+    "/admin/dashboard/employee/1", "/admin/dashboard/employee/1?stage=6", "/lifecycle/",
+    "/cases/?view=keyword", "/cases/?view=period&kw=이탈", "/cases/?view=keyword&q=연장",
+    "/laws?view=keyword", "/laws?view=period&kw=비자", "/admin/notifications", "/admin/notifications?kind=law",
+]
+
+
+def test_admin_pages(client):
+    login(client)
+    for url in ADMIN_PAGES:
+        r = client.get(url)
+        assert r.status_code == 200, f"{url} -> {r.status_code}"
+    assert client.get("/admin/employees/9999").status_code == 404
+
+
+def test_employee_pages(client):
+    login(client, "employee", "emp002")
+    for url in ["/employee/dashboard", "/employee/profile", "/employee/checklist", "/employee/inquiries", "/password"]:
+        assert client.get(url).status_code == 200, url
+    assert client.get("/employee/schedule").status_code == 302
+    client.get("/lang/en")
+    r = client.get("/employee/dashboard")
+    assert b"My current stage" in r.data
+
+
+def test_employee_actions(app, client):
+    login(client, "employee", "emp002")
+    r = client.post("/employee/profile", data={"phone": "010-9999-0000", "email": "x@example.com", "address": "새 주소"},
+                    follow_redirects=True)
+    assert r.status_code == 200
+    with app.app_context():
+        emp = db.session.get(Employee, 2)
+        assert emp.phone == "010-9999-0000"
+        assert ActivityLog.query.filter_by(employee_id=2, field_name="phone").count() >= 1
+        item = next(i for i in emp.checklist_items if i.status != "done")
+        item_id = item.id
+    r = client.post(f"/employee/checklist/{item_id}/upload",
+                    data={"file": (io.BytesIO(b"%PDF-1.4 test"), "passport.pdf"), "doc_name": "여권 사본"},
+                    content_type="multipart/form-data", follow_redirects=True)
+    assert r.status_code == 200
+    r = client.post(f"/employee/checklist/{item_id}/upload",
+                    data={"file": (io.BytesIO(b"x"), "evil.exe")}, content_type="multipart/form-data", follow_redirects=True)
+    assert "허용되지 않는".encode() in r.data or b"not allowed" in r.data
+    client.post("/employee/inquiries", data={"subject": "테스트 문의", "content": "내용"})
+    with app.app_context():
+        from app.models import Document, Inquiry
+
+        doc = Document.query.filter_by(employee_id=2).first()
+        assert doc is not None
+        assert Inquiry.query.filter_by(subject="테스트 문의").count() == 1
+        doc_id = doc.id
+    assert client.get(f"/lifecycle/documents/{doc_id}").status_code == 200
+    client.get("/logout")
+    login(client, "employee", "emp001")
+    assert client.get(f"/lifecycle/documents/{doc_id}").status_code == 403  # 다른 직원 서류 차단
+
+
+def test_employee_crud_and_stage_flow(app, client):
+    login(client)
+    r = client.post("/admin/employees/new", data={
+        "emp_no": "", "name_ko": "테스트", "name_en": "Test", "nationality": "태국", "visa_type": "E-9",
+        "hire_date": (date.today() + timedelta(days=60)).isoformat(),
+        "visa_expiry": (date.today() + timedelta(days=1000)).isoformat(), "language": "en", "department": "생산1팀",
+    })
+    assert r.status_code == 302
+    with app.app_context():
+        emp = Employee.query.filter_by(name_ko="테스트").first()
+        assert emp and emp.user and emp.user.check_password("1234")
+        items = [i for i in emp.checklist_items]
+        assert items and all(i.task for i in items)  # 체크리스트·간트 자동 생성
+        emp_id = emp.id
+        ids = [i.id for i in items]
+    for iid in ids:
+        r = client.post(f"/lifecycle/checklist/item/{iid}/status", data={"status": "done"})
+    assert "ask_advance=1" in r.headers["Location"]  # 모든 항목 완료 → 전환 확인
+    client.post(f"/lifecycle/employee/{emp_id}/advance", data={})
+    with app.app_context():
+        emp = db.session.get(Employee, emp_id)
+        assert emp.stage.code == "ENTRY"
+        assert any(i.stage_id == emp.current_stage_id for i in emp.checklist_items)
+        assert Task.query.filter_by(employee_id=emp_id, progress=100).count() == len(ids)
+    # 수정 → 이력
+    client.post(f"/admin/employees/{emp_id}/edit", data={
+        "emp_no": "EMP014", "name_ko": "테스트2", "nationality": "태국", "visa_type": "E-9",
+        "hire_date": date.today().isoformat(), "visa_expiry": (date.today() + timedelta(days=900)).isoformat(),
+    })
+    with app.app_context():
+        assert ActivityLog.query.filter_by(employee_id=emp_id, field_name="name_ko").count() == 1
+    client.post(f"/admin/employees/{emp_id}/deactivate")
+    with app.app_context():
+        emp = db.session.get(Employee, emp_id)
+        assert not emp.is_active and not emp.user.is_active
+    assert login(client, "employee", "emp014").status_code == 200  # 로그인 차단
+
+
+def test_gantt_checklist_sync(app, client):
+    login(client)
+    with app.app_context():
+        task = Task.query.filter(Task.checklist_item_id.isnot(None), Task.progress < 100).first()
+        tid, iid = task.id, task.checklist_item_id
+        new_end = (task.end_date + timedelta(days=5)).isoformat()
+        new_start = (task.start_date + timedelta(days=5)).isoformat()
+    r = client.patch(f"/gantt/api/tasks/{tid}", json={"start": new_start, "end": new_end})
+    assert r.status_code == 200 and r.get_json()["ok"]
+    r = client.patch(f"/gantt/api/tasks/{tid}", json={"progress": 100})
+    with app.app_context():
+        item = db.session.get(ChecklistItem, iid)
+        assert item.due_date.isoformat() == new_end and item.status == "done"
+        assert ActivityLog.query.filter_by(entity_type="task", entity_id=tid, field_name="end_date").count() == 1
+    r = client.patch(f"/gantt/api/tasks/{tid}", json={"start": "2030-01-10", "end": "2030-01-01"})
+    assert r.status_code == 400
+    r = client.post("/gantt/tasks/new", data={"employee_id": 1, "name": "추가 업무", "start_date": "2026-12-01",
+                                              "end_date": "2026-12-05"})
+    assert r.status_code == 302
+
+
+def test_esrm_sync(app, client):
+    login(client)
+    r = client.post("/esrm/sync", follow_redirects=True)
+    assert r.status_code == 200
+    with app.app_context():
+        assert ESRMSyncLog.query.filter_by(trigger="manual").count() >= 1
+        assert Employee.query.filter_by(emp_no="EMP010").first().esrm_id  # 미등록 직원 등록
+    # 실패 → 재시도
+    app.config["ESRM_MOCK_FAIL_RATE"] = 1.0
+    with app.app_context():
+        from app.esrm.service import push_entity
+
+        assert push_entity("employee", 1, "auto") is False
+        log_id = ESRMSyncLog.query.filter_by(status="failed", resolved=False, entity_id=1).first().id
+    app.config["ESRM_MOCK_FAIL_RATE"] = 0.0
+    client.post(f"/esrm/retry/{log_id}")
+    with app.app_context():
+        assert db.session.get(ESRMSyncLog, log_id).resolved
+    assert client.post("/esrm/api/sync").get_json()["ok"]
+
+
+def test_cases_and_laws(app, client):
+    login(client)
+    with app.app_context():
+        item = ChecklistItem.query.filter_by(status="done").first()
+        iid = item.id
+    r = client.get(f"/cases/new?item={iid}")
+    assert r.status_code == 200
+    r = client.post("/cases/new", data={"title": "신규 사례 테스트", "situation_type": "ABSCOND", "visa_type": "E-9",
+                                        "nationality": "베트남", "description": "무단 이탈 테스트", "tags": "이탈, 테스트",
+                                        "outcome": "success", "law_ids": ["1"]})
+    assert r.status_code == 302
+    r = client.get("/cases/?q=테스트")
+    assert "신규 사례 테스트".encode() in r.data  # FTS5 검색
+    rows = client.get("/cases/api/similar?type=ABSCOND&visa=E-9&nationality=베트남&q=이탈").get_json()
+    assert rows[0]["score"] >= 80
+    # 법령 개정 → 검토 필요 표시
+    with app.app_context():
+        law = Law.query.filter_by(external_id="EPS13").first()
+        ChecklistTemplate.query.update({"needs_review": False})
+        db.session.commit()
+        law_id = law.id
+    r = client.post(f"/laws/{law_id}/edit", data={"name": law.name, "article": "제13조", "summary": "개정 요약",
+                                                  "amended_on": date.today().isoformat(), "affected_visas": ["E-9"],
+                                                  "affected_stages": ["ONBOARD", "EXIT"]}, follow_redirects=True)
+    assert "검토 필요".encode() in r.data
+    with app.app_context():
+        assert ChecklistTemplate.query.filter_by(needs_review=True, law_id=law_id).count() >= 1
+    assert client.post("/laws/collect", follow_redirects=True).status_code == 200
+
+
+def test_situation_flow(app, client):
+    login(client)
+    r = client.post("/situations/new", data={"employee_id": 3, "situation_type": "ABSCOND",
+                                             "description": "3일째 연락 두절, 이탈 신고 필요"})
+    assert r.status_code == 302
+    sit_id = int(re.search(r"/situations/(\d+)", r.headers["Location"]).group(1))
+    r = client.get(f"/situations/{sit_id}")
+    assert "이 경로로 진행".encode() in r.data and "유사 사례".encode() in r.data
+    client.post(f"/situations/{sit_id}/apply")
+    with app.app_context():
+        sit = db.session.get(Situation, sit_id)
+        assert sit.status == "in_progress" and len(sit.checklist_items) == len(sit.playbook.steps)
+        assert all(i.task for i in sit.checklist_items)
+    r = client.post(f"/situations/{sit_id}/close")
+    assert "/cases/new?situation=" in r.headers["Location"]
+    assert client.get(r.headers["Location"]).status_code == 200
+
+
+def test_csv_import(app, client):
+    login(client)
+    csv_text = ("사번,이름(한글),이름(영문),국적,부서,직급,입사일,입국일,비자,비자만료일,계약만료일,퇴사일,체류지,전화,이메일,언어,단계코드,담당자ID\n"
+                ",가나다,Ganada,베트남,생산1팀,사원,2026-12-01,2026-11-28,E-9,2029-11-27,,,,,,vi,RECRUIT,\n"
+                "EMP001,중복,Dup,베트남,,,2026-12-01,,E-9,2029-11-27,,,,,,vi,,\n")
+    r = client.post("/admin/employees/import", data={"file": (io.BytesIO(csv_text.encode("cp949")), "a.csv")},
+                    content_type="multipart/form-data")
+    assert r.status_code == 200 and "사번 중복".encode() in r.data
+    r = client.post("/admin/employees/import", data={"confirm": "1"}, follow_redirects=True)
+    assert "1명을 등록".encode() in r.data
+    with app.app_context():
+        assert Employee.query.filter_by(name_ko="가나다").count() == 1
+
+
+def test_stage_and_template_admin(app, client):
+    login(client)
+    r = client.post("/lifecycle/stages", data={"code": "LEAVE", "name_ko": "휴직", "order_no": 7})
+    assert r.status_code == 302
+    r = client.post("/lifecycle/templates/new", data={"stage_id": 1, "title": "새 항목", "base_date_type": "hire_date",
+                                                      "offset_days": "-10", "duration_days": "3", "is_active": "1"})
+    assert r.status_code == 302
+    with app.app_context():
+        assert ChecklistTemplate.query.filter_by(title="새 항목").count() == 1
+    r = client.post("/admin/inquiries/1/answer", data={"answer": "답변입니다"})
+    assert r.status_code == 302
+
+
+def test_priority_and_visa_rule(app, client):
+    from app.models import VISA_LEAD_DAYS
+
+    with app.app_context():
+        tpl = ChecklistTemplate.query.filter_by(base_date_type="visa_expiry").all()
+        assert tpl and all(t.offset_days <= -VISA_LEAD_DAYS for t in tpl)  # 비자 업무는 만료 33일 전 기준
+        item = ChecklistItem.query.join(ChecklistTemplate).filter(ChecklistTemplate.base_date_type == "visa_expiry").first()
+        if item and not item.base_date_missing:
+            assert item.due_date <= item.employee.visa_expiry - timedelta(days=VISA_LEAD_DAYS)
+        emp = db.session.get(Employee, 1)
+        emp.visa_expiry = date.today() + timedelta(days=20)  # 33일 기준선 지남 → 비자 업무 긴급
+        it = ChecklistItem(employee=emp, stage_id=emp.current_stage_id, title="체류기간 연장허가 신청",
+                           due_date=date.today() + timedelta(days=15))
+        db.session.add(it)
+        db.session.commit()
+        assert it.is_visa_related and it.priority_level == "urgent"
+        it.priority = "normal"  # 수동 지정 우선
+        assert it.priority_level == "normal"
+        it.status = "done"
+        assert it.priority_level is None
+        normal = ChecklistItem(employee=emp, title="일반 업무", due_date=date.today() + timedelta(days=30))
+        assert normal.priority_level == "normal"
+    login(client)
+    html = client.get("/admin/dashboard/employee/1").get_data(as_text=True)
+    assert "pr-urgent" in html and "D-" in html and "비자 처리 기준" in html
+
+
+def test_notifications_flow(app, client):
+    from app.models import Notification, NotificationRead
+
+    login(client)
+    html = client.get("/admin/dashboard").get_data(as_text=True)
+    assert 'id="notifPopup"' in html  # 샘플 알림 → 팝업
+    with app.app_context():
+        before = Notification.query.count()
+    r = client.post("/cases/new", data={"title": "테스트 새 사례", "situation_type": "ABSCOND", "outcome": "success",
+                                        "tags": "이탈, 신고"}, follow_redirects=False)
+    assert r.status_code == 302
+    client.post("/laws/1/edit", data={"name": "출입국관리법", "article": "제18조", "summary": "개정된 요약",
+                                     "amended_on": date.today().isoformat(), "keywords": "체류자격, 신규키워드"})
+    with app.app_context():
+        kinds = [n.kind for n in Notification.query.order_by(Notification.id.desc()).limit(2)]
+        assert Notification.query.count() == before + 2 and set(kinds) == {"case_new", "law_amended"}
+        assert db.session.get(Law, 1).keywords == ["체류자격", "신규키워드"]
+        nid = Notification.query.order_by(Notification.id.desc()).first().id
+    assert client.get(f"/admin/notifications/{nid}/go").status_code == 302
+    assert client.post("/admin/notifications/read", json={"all": True}).get_json()["ok"]
+    with app.app_context():
+        assert NotificationRead.query.count() == Notification.query.count()
+    assert 'id="notifPopup"' not in client.get("/admin/dashboard").get_data(as_text=True)
+
+
+def test_grouping_and_related_changes(app, client):
+    from app.services import group_by_half, match_changes, recent_changes
+
+    with app.app_context():
+        groups = group_by_half(Case.query.all(), lambda c: c.occurred_on)
+        assert sum(len(g["items"]) for g in groups) == Case.query.count()
+        assert all(g["label"].endswith(("상반기", "하반기", "이전")) for g in groups)
+        changes = recent_changes()
+        assert any(c["type"] == "law" for c in changes) and any(c["type"] == "case" for c in changes)
+        visa_items = [i for i in ChecklistItem.query.all() if i.is_visa_related and i.status != "done"]
+        assert any(match_changes(i, changes) for i in visa_items)  # 체류기간 연장 업무 ↔ 최근 개정 법령
+    login(client)
+    html = client.get("/cases/?view=period").get_data(as_text=True)
+    assert "하반기" in html or "상반기" in html
+    assert "#이탈" in client.get("/cases/?view=keyword").get_data(as_text=True)
+    found = False
+    for emp_id in range(1, 14):
+        if "change-pill" in client.get(f"/admin/dashboard/employee/{emp_id}").get_data(as_text=True):
+            found = True
+            break
+    assert found
+
+
+def test_dashboard_checklist_toggle(app, client):
+    login(client)
+    with app.app_context():
+        emp = db.session.get(Employee, 2)
+        item = next(i for i in emp.checklist_items if i.stage_id == emp.current_stage_id and i.status != "done")
+        iid = item.id
+    r = client.patch(f"/lifecycle/api/checklist/{iid}/status", json={"status": "done"})
+    assert r.get_json()["ok"]
+    html = client.get("/admin/dashboard/employee/2").get_data(as_text=True)
+    assert "bi-check-circle-fill" in html
