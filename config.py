@@ -7,8 +7,10 @@ from dotenv import load_dotenv
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR / ".env")
 
-INSTANCE_DIR = BASE_DIR / "instance"
-UPLOAD_DIR = BASE_DIR / "uploads"
+# Vercel(서버리스)에서는 /tmp 만 쓸 수 있다 → DB·업로드를 /tmp 에 두고 시작할 때마다 샘플 데이터로 채운다
+ON_VERCEL = bool(os.getenv("VERCEL"))
+INSTANCE_DIR = Path("/tmp/instance") if ON_VERCEL else BASE_DIR / "instance"
+UPLOAD_DIR = Path("/tmp/uploads") if ON_VERCEL else BASE_DIR / "uploads"
 
 
 def _bool(name, default=False):
@@ -44,11 +46,15 @@ class Config:
 
     VISA_ALERT_DAYS = [30, 60, 90]
     DEFAULT_LANGUAGE = "ko"
-    SCHEDULER_ENABLED = _bool("SCHEDULER_ENABLED", True)
+    SCHEDULER_ENABLED = _bool("SCHEDULER_ENABLED", not ON_VERCEL)
 
 
 class DevelopmentConfig(Config):
     DEBUG = True
+
+
+class ProductionConfig(Config):
+    DEBUG = False
 
 
 class TestingConfig(Config):

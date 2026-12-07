@@ -10,3 +10,7 @@ instance/*.db-wal
 instance/logs/
 uploads/*
 !uploads/.gitkeep
+
+.vercel
+.env*
+!.env.example

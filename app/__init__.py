@@ -10,7 +10,7 @@ from flask_login import current_user
 from sqlalchemy import event, text
 from sqlalchemy.engine import Engine
 
-from config import BASE_DIR, DevelopmentConfig
+from config import BASE_DIR, INSTANCE_DIR, DevelopmentConfig
 
 from .extensions import csrf, db, login_manager
 
@@ -56,7 +56,7 @@ def setup_fts(app):
 def create_app(config_class=DevelopmentConfig):
     app = Flask(
         __name__,
-        instance_path=str(BASE_DIR / "instance"),
+        instance_path=str(INSTANCE_DIR),
         template_folder=str(BASE_DIR / "templates"),
         static_folder=str(BASE_DIR / "static"),
     )
