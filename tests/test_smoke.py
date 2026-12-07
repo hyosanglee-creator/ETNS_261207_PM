@@ -460,10 +460,63 @@ def test_clients_notes_costs_and_contacts(app, client):
     # 직원 수정 화면에서 고객사·메신저 저장
     r = client.get(f"/admin/employees/{emp_id}/edit")
     assert "채팅 메신저" in r.get_data(as_text=True) and "고객사" in r.get_data(as_text=True)
-    assert client.get("/admin/employees/export").get_data(as_text=True).splitlines()[0].endswith("고객사")
+    assert client.get("/admin/employees/export").get_data(as_text=True).splitlines()[0].endswith("고객사,근무국가")
 
 
 def test_healthz(client):
     data = client.get("/healthz").get_json()
     assert data["db"] == "sqlite" and data["db_ok"] is True and data["files"] == "local"
     assert data["date"] == date.today().isoformat()
+
+
+def test_inbound_outbound_split(app, client):
+    from app.models import Client, LifecycleStage
+
+    login(client)
+    # 기본은 Inbound: 해외 파견 직원은 보이지 않는다
+    html = client.get("/admin/employees").get_data(as_text=True)
+    assert "응우옌" in html or "Nguyen" in html
+    assert "OUT001" not in html
+    assert "OUT001" not in client.get("/admin/dashboard?view=people").get_data(as_text=True)
+    # Outbound 로 전환
+    assert client.get("/direction/outbound", headers={"Referer": "/admin/employees"}).status_code == 302
+    html = client.get("/admin/employees").get_data(as_text=True)
+    assert "OUT001" in html and "OUT007" in html and "EMP001" not in html
+    assert "table-country-row" in html and "베트남" in html  # 파견 국가 → 고객사 묶음
+    dash = client.get("/admin/dashboard?view=people").get_data(as_text=True)
+    assert "country-head" in dash and "김민준" in dash
+    assert client.get("/admin/dashboard").status_code == 200
+    for url in ["/admin/employees?country=미국", "/lifecycle/board", "/lifecycle/stages", "/lifecycle/templates",
+                "/gantt/", "/gantt/api/tasks", "/clients/", "/admin/inquiries", "/admin/logs", "/admin/overview",
+                "/admin/employees/export", "/admin/employees/new"]:
+        assert client.get(url).status_code == 200, url
+    assert "박지훈" in client.get("/admin/employees?country=미국").get_data(as_text=True)
+    assert "김민준" not in client.get("/admin/employees?country=미국").get_data(as_text=True)
+    stages = client.get("/lifecycle/stages").get_data(as_text=True)
+    assert "귀임 준비" in stages and "RECRUIT" not in stages
+    with app.app_context():
+        cid = Client.query.filter_by(name="한빛정밀").first().id
+    detail = client.get(f"/clients/{cid}").get_data(as_text=True)
+    assert "김민준" in detail and "파견 국가" in detail
+    # 국가 없이 등록하면 거절, 국가가 있으면 Outbound 첫 단계로 등록
+    base = {"emp_no": "", "name_ko": "파견테스트", "name_en": "Out Test", "nationality": "대한민국", "visa_type": "L-1A",
+            "hire_date": (date.today() - timedelta(days=100)).isoformat(),
+            "entry_date": (date.today() + timedelta(days=60)).isoformat(),
+            "visa_expiry": (date.today() + timedelta(days=700)).isoformat(), "language": "ko", "department": "연구소"}
+    assert client.post("/admin/employees/new", data=base).status_code == 200
+    assert client.post("/admin/employees/new", data={**base, "country": "캐나다"}).status_code == 302
+    with app.app_context():
+        e = Employee.query.filter_by(name_ko="파견테스트").execution_options(all_directions=True).one()
+        # 테스트 클라이언트가 남긴 요청 컨텍스트가 있어도 전체 방향에서 확인
+        st = LifecycleStage.query.filter_by(id=e.current_stage_id).execution_options(all_directions=True).one()
+        assert e.direction == "outbound" and e.country == "캐나다" and st.code == "OUT_PREP"
+        assert ChecklistItem.query.filter_by(employee_id=e.id).execution_options(all_directions=True).count()
+    assert "캐나다" in client.get("/admin/employees/export").get_data(as_text=True)
+    # 다시 Inbound: 파견 직원은 사라지고 기존 화면 그대로
+    client.get("/direction/inbound")
+    client.get("/admin/employees")  # 등록 알림(flash) 소비
+    html = client.get("/admin/employees").get_data(as_text=True)
+    assert "파견테스트" not in html and "OUT001" not in html
+    assert "OUT_PREP" not in client.get("/lifecycle/stages").get_data(as_text=True)
+    with app.app_context():
+        assert LifecycleStage.query.filter_by(direction="outbound").execution_options(all_directions=True).count() == 6

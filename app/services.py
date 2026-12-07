@@ -156,11 +156,13 @@ def is_stage_complete(employee):
     return bool(items) and all(i.status == "done" for i in items)
 
 
-def next_stage(stage):
-    if not stage:
-        return LifecycleStage.query.filter_by(is_active=True).order_by(LifecycleStage.order_no).first()
-    return (LifecycleStage.query.filter(LifecycleStage.order_no > stage.order_no, LifecycleStage.is_active.is_(True))
-            .order_by(LifecycleStage.order_no).first())
+def next_stage(stage, direction=None):
+    """같은 방향(Inbound/Outbound) 안에서 다음 단계. stage 가 없으면 첫 단계"""
+    d = stage.direction if stage else (direction or "inbound")
+    q = LifecycleStage.query.filter(LifecycleStage.is_active.is_(True), LifecycleStage.direction == d)
+    if stage:
+        q = q.filter(LifecycleStage.order_no > stage.order_no)
+    return q.order_by(LifecycleStage.order_no).execution_options(all_directions=True).first()
 
 
 def change_stage(employee: Employee, stage: LifecycleStage):
@@ -178,8 +180,9 @@ def change_stage(employee: Employee, stage: LifecycleStage):
 
 # ================================================================ 직원 등록
 def create_employee(data: dict) -> Employee:
-    first = next_stage(None)
     emp = Employee(**data)
+    emp.direction = emp.direction or "inbound"
+    first = next_stage(None, emp.direction)
     if not emp.current_stage_id:
         emp.current_stage_id = first.id
     emp.stage_started_on = date.today()

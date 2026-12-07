@@ -4,7 +4,7 @@
 {% block content %}
 <div class="client-group-head mb-3"><span class="fs-5 fw-bold"><i class="bi bi-building"></i> {{ client.name }}</span>{{ client_badge(client) }}
   {% if not client.is_active %}<span class="badge text-bg-secondary">비활성</span>{% endif %}
-  <span class="cg-count">외국인 임직원 {{ stat.people }}명 · 미처리 항목 {{ client.open_notes|length }}건</span></div>
+  <span class="cg-count">{{ DIR.people }} {{ stat.people }}명 · 미처리 항목 {{ client.open_notes|length }}건</span></div>
 {% macro note_form(n, action) %}
 <form method="post" action="{{ action }}" class="row g-2">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -117,18 +117,18 @@
     {# ---------- 소속 외국인 임직원 ---------- #}
     <div class="card mb-3">
       <div class="card-header d-flex align-items-center flex-wrap gap-2">
-        <span>소속 외국인 임직원 <span class="badge text-bg-light border">{{ stat.people }}명</span></span>
+        <span>소속 {{ DIR.people }} <span class="badge text-bg-light border">{{ stat.people }}명</span></span>
         {% if stat.urgent %}<span class="badge pr-urgent"><i class="bi bi-lightning-charge-fill"></i> 긴급 {{ stat.urgent }}</span>{% endif %}
         {% if stat.visa %}<span class="badge pc-b-visa"><i class="bi bi-passport"></i> 비자 임박 {{ stat.visa }}</span>{% endif %}
       </div>
       <div class="table-responsive">
         <table class="table table-hover align-middle mb-0 small">
-          <thead><tr><th>이름</th><th>국적·비자</th><th>비자 만료</th><th>현재 단계</th><th style="min-width:90px">진행률</th><th>할 일</th><th>연락처·채팅</th><th></th></tr></thead>
+          <thead><tr><th>이름</th><th>{{ '파견 국가·비자' if DIR.code == 'outbound' else '국적·비자' }}</th><th>비자 만료</th><th>현재 단계</th><th style="min-width:90px">진행률</th><th>할 일</th><th>연락처·채팅</th><th></th></tr></thead>
           <tbody>
           {% for e in emps %}{% set sm = summaries[e.id] %}
             <tr>
               <td><a href="{{ url_for('admin.employee_detail', emp_id=e.id) }}" class="fw-semibold">{{ e.name_ko }}</a><div class="text-muted">{{ e.emp_no }} · {{ e.name_en }}</div></td>
-              <td>{{ e.nationality }}<div><span class="badge text-bg-light border">{{ e.visa_type }}</span></div></td>
+              <td>{% if e.direction == 'outbound' %}<i class="bi bi-airplane"></i> {{ e.country or '-' }}{% else %}{{ e.nationality }}{% endif %}<div><span class="badge text-bg-light border">{{ e.visa_type }}</span></div></td>
               <td class="nowrap">{{ e.visa_expiry|d }} {{ visa_badge(e.visa_expiry) }}</td>
               <td><span class="badge" style="background: {{ e.stage.color if e.stage else '#999' }}">{{ e.stage.name_ko if e.stage else '-' }}</span></td>
               <td>{{ progress_bar(progress[e.id]) }}<div class="text-muted">{{ progress[e.id] }}%</div></td>

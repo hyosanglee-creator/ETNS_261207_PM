@@ -371,6 +371,7 @@ def _seed():
     db.session.flush()
 
     seed_clients()
+    seed_outbound()
 
     # 추가 일반 업무 (간트)
     extra = [
@@ -481,6 +482,107 @@ def seed_notifications():
                                     created_at=datetime.combine(law.amended_on, datetime.min.time()) + timedelta(hours=9)))
 
 
+# ================================================================ Outbound: 해외 파견 한국인 임직원
+OUT_STAGES = [
+    ("OUT_PREP", "파견 결정·비자 준비", "Assignment & Visa", "파견 발령, 현지 취업비자·노동허가 준비", "#6f42c1"),
+    ("OUT_DEPART", "출국 준비", "Pre-departure", "사회보장협정 가입증명, 보험, 항공·이사, 오리엔테이션", "#0dcaf0"),
+    ("OUT_SETTLE", "현지 정착", "Settling-in", "현지 거주등록, 재외국민등록, 계좌·세무번호, 주거", "#20c997"),
+    ("OUT_WORK", "현지 근무", "On Assignment", "현지 비자 연장, 세무 신고, 정기 귀국 휴가", "#0d6efd"),
+    ("OUT_RETURN", "귀임 준비", "Repatriation", "귀임 발령, 현지 비자·거주등록 말소, 세무 정산", "#fd7e14"),
+    ("OUT_BACK", "귀국·복귀", "Return & Reintegration", "국내 복귀 발령, 4대보험 재가입, 연말정산", "#6c757d"),
+]
+# 단계, 제목, 설명, 기준일, 기준일로부터(일), 기간(일), 필요 서류
+OUT_TEMPLATES = [
+    ("OUT_PREP", "해외 파견 발령·파견 조건 합의서 작성", "파견 기간, 수당, 주거·교육 지원, 귀임 조건을 합의서로 정리한다.", "entry_date", -60, 7, ["파견 조건 합의서", "발령장"]),
+    ("OUT_PREP", "현지 취업비자 서류 준비 (아포스티유·번역 공증)", "학위·경력·범죄경력 서류에 아포스티유를 받고 현지어 번역 공증을 준비한다.", "entry_date", -55, 14, ["학위증명서(아포스티유)", "경력증명서", "범죄경력회보서", "여권 사본"]),
+    ("OUT_PREP", "현지 취업비자·노동허가 신청", "현지 법인 초청장과 고용계약서로 취업비자(노동허가)를 신청한다.", "entry_date", -40, 21, ["비자 신청서", "현지 법인 초청장", "고용계약서"]),
+    ("OUT_PREP", "파견 전 건강검진·예방접종", "현지 요구 검진과 권장 예방접종을 마친다.", "entry_date", -30, 7, ["건강검진 결과서", "예방접종 증명서"]),
+    ("OUT_DEPART", "사회보장협정 가입증명서 발급", "국민연금공단에서 가입증명서를 받아 현지 연금 이중 가입을 피한다 (협정 체결국).", "entry_date", -21, 7, ["가입증명서 신청서", "파견 증명서"]),
+    ("OUT_DEPART", "해외 체류자 보험·현지 의료보험 가입", "해외 근로자 상해·질병 보험과 현지 의료보험을 준비한다.", "entry_date", -14, 7, ["보험 증권"]),
+    ("OUT_DEPART", "항공권·해외 이사·임시 숙소 예약", "출국 항공권, 이삿짐 운송, 도착 후 임시 숙소를 예약한다.", "entry_date", -14, 10, ["항공권", "이사 견적서"]),
+    ("OUT_DEPART", "출국 전 오리엔테이션 (현지 법규·안전)", "현지 노동·출입국 법규, 안전 수칙, 비상 연락망을 안내한다.", "entry_date", -5, 3, []),
+    ("OUT_SETTLE", "현지 거주(외국인) 등록", "도착 후 기한 안에 현지 외국인 거주 등록(임시거주증 등)을 마친다.", "stage_start", 7, 14, ["여권", "비자", "주소 증명"]),
+    ("OUT_SETTLE", "재외국민등록 (관할 영사관)", "90일 이상 체류 시 관할 공관에 재외국민등록을 한다.", "stage_start", 14, 7, ["여권 사본"]),
+    ("OUT_SETTLE", "현지 은행 계좌·세무번호 발급", "급여 계좌와 현지 납세자 번호를 발급받는다.", "stage_start", 10, 10, ["여권", "고용계약서"]),
+    ("OUT_SETTLE", "주거 임대차 계약·가족 학교 등록", "주거를 계약하고 동반 자녀의 학교 등록을 지원한다.", "stage_start", 20, 14, ["임대차 계약서"]),
+    ("OUT_WORK", "현지 비자·노동허가 연장", "현지 비자(체류허가) 만료 전에 연장을 신청한다.", "visa_expiry", -60, 30, ["재직증명서", "여권", "비자 연장 신청서"]),
+    ("OUT_WORK", "현지 소득세 신고·국내 이중과세 확인", "현지 소득세 신고 후 국내 외국납부세액공제 자료를 챙긴다.", "stage_start", 60, 14, ["현지 원천징수 영수증"]),
+    ("OUT_WORK", "연 1회 귀국 휴가·건강검진", "파견 조건에 따른 정기 귀국 휴가와 건강검진 일정을 잡는다.", "stage_start", 180, 7, []),
+    ("OUT_RETURN", "귀임 발령·국내 복귀 부서 협의", "귀임 일정과 국내 복귀 부서·직무를 확정한다.", "contract_end", -60, 14, ["귀임 발령장"]),
+    ("OUT_RETURN", "현지 비자·거주등록 말소 및 세무 정산", "출국 전 현지 체류허가 말소와 출국 세무 정산을 한다.", "contract_end", -14, 14, ["세무 정산서"]),
+    ("OUT_RETURN", "귀국 이사·현지 임대차 해지", "이삿짐 운송과 현지 임대차·공과금 해지를 처리한다.", "contract_end", -21, 21, ["임대차 해지 확인서"]),
+    ("OUT_BACK", "국내 복귀 발령·인사 정보 갱신", "복귀 발령을 내고 주소·연락처 등 인사 정보를 갱신한다.", "stage_start", 3, 3, []),
+    ("OUT_BACK", "국내 4대보험·국민연금 재가입 확인", "파견 중 정지·적용 제외된 4대보험을 다시 확인한다.", "stage_start", 7, 7, []),
+    ("OUT_BACK", "해외 근로소득 연말정산·외국납부세액공제", "해외 근로소득과 현지 납부 세액을 연말정산에 반영한다.", "stage_start", 30, 30, ["현지 납세 증명서"]),
+]
+# 사번, 이름, 영문, 파견 국가, 현지 비자, 부서, 직급, 단계, 입사, 출국(파견 시작), 비자 만료, 파견 종료, 귀임, 고객사, 담당, 현지 주소
+OUT_EMPLOYEES = [
+    ("OUT001", "김민준", "Kim Min-jun", "베트남", "노동허가(LĐ)", "생산기술팀", "과장", "OUT_WORK", -2400, -300, 25, 430, None, "한빛정밀", 1, "Bac Ninh, Viet Nam"),
+    ("OUT002", "이서연", "Lee Seo-yeon", "베트남", "노동허가(LĐ)", "품질팀", "대리", "OUT_SETTLE", -1500, -12, 700, 720, None, "한빛정밀", 1, "Bac Ninh, Viet Nam"),
+    ("OUT003", "박지훈", "Park Ji-hoon", "미국", "L-1A", "연구소", "책임", "OUT_WORK", -3000, -500, 80, 230, None, "미래바이오텍", 2, "San Diego, CA, USA"),
+    ("OUT004", "최유진", "Choi Yu-jin", "미국", "L-1B", "IT팀", "선임", "OUT_PREP", -900, 45, 800, 775, None, "미래바이오텍", 2, ""),
+    ("OUT005", "정하준", "Jung Ha-jun", "독일", "EU Blue Card", "연구소", "선임", "OUT_RETURN", -2000, -700, 60, 40, None, "미래바이오텍", 1, "Frankfurt, Germany"),
+    ("OUT006", "강예린", "Kang Ye-rin", "인도네시아", "KITAS", "물류팀", "과장", "OUT_DEPART", -1800, 18, 380, 380, None, "대성로지스", 2, ""),
+    ("OUT007", "윤도현", "Yoon Do-hyun", "중국", "Z 취업비자", "물류팀", "차장", "OUT_WORK", -4000, -420, 150, 310, None, "대성로지스", 1, "Shanghai, China"),
+]
+
+
+def seed_outbound():
+    """Outbound 단계·템플릿·샘플 파견 직원을 넣는다 (이미 있으면 아무것도 하지 않음).
+    샘플 파견 직원에게는 로그인 계정을 만들지 않는다 (운영 DB 에 약한 비밀번호 계정이 생기지 않도록)."""
+    if LifecycleStage.query.filter_by(direction="outbound").first():
+        return False
+    stages = {}
+    for i, (code, ko, en, desc, color) in enumerate(OUT_STAGES, start=1):
+        st = LifecycleStage(code=code, name_ko=ko, name_en=en, order_no=i, description=desc, color=color,
+                            direction="outbound")
+        db.session.add(st)
+        stages[code] = st
+    db.session.flush()
+    for i, (sc, title, desc, base, off, dur, docs) in enumerate(OUT_TEMPLATES, start=1):
+        db.session.add(ChecklistTemplate(stage=stages[sc], title=title, description=desc, base_date_type=base,
+                                         offset_days=off, duration_days=dur, required_docs=docs, visa_filter=[],
+                                         order_no=i))
+    db.session.flush()
+    managers = {1: User.query.filter_by(login_id="manager1").first(), 2: User.query.filter_by(login_id="manager2").first()}
+    fallback = User.query.filter_by(role="admin").order_by(User.id).first()
+    clients = {c.name: c for c in Client.query.all()}
+    order = [s[0] for s in OUT_STAGES]
+    for idx, row in enumerate(OUT_EMPLOYEES):
+        (no, ko, en, country, visa, dept, pos, stage_code, hire, depart, vexp, dend, ret, cname, mgr, addr) = row
+        if Employee.query.filter_by(emp_no=no).first():
+            continue
+        mgr_user = managers.get(mgr) or fallback
+        emp = Employee(
+            emp_no=no, name_ko=ko, name_en=en, nationality="대한민국", country=country, direction="outbound",
+            visa_type=visa, department=dept, position=pos, hire_date=d(hire), entry_date=d(depart),
+            visa_expiry=d(vexp), contract_end=d(dend), resignation_date=d(ret) if ret is not None else None,
+            language="ko", manager_id=mgr_user.id if mgr_user else None, current_stage_id=stages[stage_code].id,
+            address=addr, phone=f"010-{3100 + idx * 7:04d}-{5200 + idx * 13:04d}",
+            email=en.split()[0].lower() + f".{en.split()[-1].lower()}@example.com",
+            stage_started_on=d(max(depart, -90)) if stage_code == "OUT_WORK" else d(-(5 + idx * 3)),
+            client=clients.get(cname),
+        )
+        emp.stage = stages[stage_code]
+        db.session.add(emp)
+        db.session.flush()
+        for code in order[: order.index(stage_code) + 1]:
+            items = generate_checklist(emp, stages[code])
+            db.session.flush()
+            for j, item in enumerate(items):
+                if code != stage_code:
+                    _complete(item, item.due_date)
+                elif item.due_date < T() and j % 2 == 0:
+                    _complete(item, item.due_date - timedelta(days=1))
+                elif j % 3 == 1:
+                    item.status = "in_progress"
+                    if item.task:
+                        item.task.progress = 40
+                        item.task.status = "in_progress"
+    db.session.flush()
+    return True
+
+
 def seed_clients():
     """고객사 샘플을 넣고 부서 기준으로 직원을 연결한다 (이미 고객사가 있으면 아무것도 하지 않음)."""
     if Client.query.first():
@@ -531,6 +633,8 @@ def backfill():
                         item.task.end_date = due
                         item.task.start_date = due - timedelta(days=dur)
     if seed_clients():
+        changed = True
+    if seed_outbound():
         changed = True
     if not Notification.query.first():
         # 처음 보완할 때: 샘플 사례의 등록일을 발생일 기준으로 맞춰 'NEW' 표시가 모두 붙지 않게 한다

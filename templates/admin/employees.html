@@ -19,6 +19,7 @@
   <div class="row g-2 align-items-end">
     <div class="col-12 col-md-3"><label class="form-label small mb-1">검색</label><input name="q" value="{{ a.get('q', '') }}" class="form-control form-control-sm" placeholder="이름·영문·사번"></div>
     <div class="col-6 col-md"><label class="form-label small mb-1">고객사</label><select name="client" class="form-select form-select-sm"><option value="">전체</option>{% for c in opts.clients %}<option value="{{ c.id }}" {{ 'selected' if a.get('client') == c.id|string }}>{{ c.name }}</option>{% endfor %}<option value="none" {{ 'selected' if a.get('client') == 'none' }}>(미지정)</option></select></div>
+    {% if DIR.code == 'outbound' %}<div class="col-6 col-md"><label class="form-label small mb-1">파견 국가</label><select name="country" class="form-select form-select-sm"><option value="">전체</option>{% for n in opts.countries %}<option {{ 'selected' if a.get('country') == n }}>{{ n }}</option>{% endfor %}</select></div>{% endif %}
     <div class="col-6 col-md"><label class="form-label small mb-1">국적</label><select name="nationality" class="form-select form-select-sm"><option value="">전체</option>{% for n in opts.nationalities %}<option {{ 'selected' if a.get('nationality') == n }}>{{ n }}</option>{% endfor %}</select></div>
     <div class="col-6 col-md"><label class="form-label small mb-1">비자</label><select name="visa_type" class="form-select form-select-sm"><option value="">전체</option>{% for v in opts.visas %}<option {{ 'selected' if a.get('visa_type') == v }}>{{ v }}</option>{% endfor %}</select></div>
     <div class="col-6 col-md"><label class="form-label small mb-1">부서</label><select name="department" class="form-select form-select-sm"><option value="">전체</option>{% for d in opts.departments %}<option {{ 'selected' if a.get('department') == d }}>{{ d }}</option>{% endfor %}</select></div>
@@ -34,14 +35,18 @@
   <div class="table-responsive">
     <table class="table table-hover align-middle mb-0">
       <thead><tr>
-        <th>{{ sort_link('emp_no', '사번') }}</th><th>{{ sort_link('name', '이름') }}</th><th>연락처·채팅</th><th>{{ sort_link('nationality', '국적') }}</th>
+        <th>{{ sort_link('emp_no', '사번') }}</th><th>{{ sort_link('name', '이름') }}</th><th>연락처·채팅</th><th>{{ sort_link('nationality', '파견 국가' if DIR.code == 'outbound' else '국적') }}</th>
         <th>{{ sort_link('dept', '부서/직급') }}</th><th>비자</th><th>{{ sort_link('visa', '비자 만료') }}</th>
         <th>{{ sort_link('stage', '현재 단계') }}</th><th style="min-width:110px">단계 진행률</th><th>{{ sort_link('hire', '입사일') }}</th><th>담당</th>
       </tr></thead>
       <tbody>
-      {% set ns = namespace(cid=-1) %}
+      {% set ns = namespace(cid='', country='') %}
       {% for e in pagination.items %}
-        {% if (a.get('sort') or 'client') == 'client' and (e.client_id or 0) != ns.cid %}{% set ns.cid = e.client_id or 0 %}
+        {% set gkey = (e.country or '' if DIR.code == 'outbound' else '') ~ '|' ~ (e.client_id or 0) %}
+        {% if (a.get('sort') or 'client') == 'client' and DIR.code == 'outbound' and (e.country or '') != ns.country %}{% set ns.country = e.country or '' %}
+        <tr class="table-country-row"><td colspan="11"><i class="bi bi-globe2"></i> {{ e.country or '국가 미지정' }}</td></tr>
+        {% endif %}
+        {% if (a.get('sort') or 'client') == 'client' and gkey != ns.cid %}{% set ns.cid = gkey %}
         <tr class="table-group-row"><td colspan="11"><div class="d-flex align-items-center flex-wrap gap-1">{% if e.client %}<a href="{{ url_for('clients.detail', client_id=e.client.id) }}" class="client-tag"><i class="bi bi-building"></i> {{ e.client.name }}</a>{{ client_badge(e.client) }}{% else %}<span class="client-tag none"><i class="bi bi-building"></i> 고객사 미지정</span>{% endif %}</div></td></tr>
         {% endif %}
         <tr class="{{ 'text-muted' if not e.is_active }}">
@@ -49,7 +54,7 @@
           <td><a href="{{ url_for('admin.employee_detail', emp_id=e.id) }}" class="fw-semibold">{{ e.name_ko }}</a>
             {% if not e.is_active %}<span class="badge text-bg-secondary">비활성</span>{% endif %}<div class="small-muted">{{ e.name_en }}</div></td>
           <td>{{ contact_links(e) }}</td>
-          <td>{{ e.nationality }}</td><td>{{ e.department }}<div class="small-muted">{{ e.position }}</div></td>
+          <td>{% if e.direction == 'outbound' %}<i class="bi bi-airplane"></i> {{ e.country or '-' }}<div class="small-muted">{{ e.nationality }}</div>{% else %}{{ e.nationality }}{% endif %}</td><td>{{ e.department }}<div class="small-muted">{{ e.position }}</div></td>
           <td><span class="badge text-bg-light border">{{ e.visa_type }}</span></td>
           <td class="nowrap">{{ e.visa_expiry|d }} {{ visa_badge(e.visa_expiry) }}</td>
           <td><span class="badge" style="background: {{ e.stage.color if e.stage else '#999' }}">{{ e.stage.name_ko if e.stage else '-' }}</span></td>

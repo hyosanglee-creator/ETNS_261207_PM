@@ -11,11 +11,16 @@
       <div class="col-md-4"><label class="form-label">고객사</label>
         <select name="client_id" class="form-select"><option value="">(미지정)</option>{% for c in clients %}<option value="{{ c.id }}" {{ 'selected' if val('client_id')|trim == c.id|string }}>{{ c.name }}</option>{% endfor %}</select>
         <div class="form-text">이 직원을 관리하는 고객사(대분류)입니다. <a href="{{ url_for('clients.new') }}" target="_blank">새 고객사 등록</a></div></div>
+      {% set is_out = (emp.direction if emp else DIR.code) == 'outbound' %}
+      <div class="col-md-4"><label class="form-label">{{ DIR.fields.country }}{{ ' *' if is_out }}</label>
+        <input name="country" value="{{ val('country') }}" class="form-control" list="countryList" {{ 'required' if is_out }} placeholder="{{ '예: 베트남, 미국' if is_out else '비우면 대한민국' }}">
+        <datalist id="countryList">{% for n in ['베트남','미국','중국','독일','인도네시아','인도','멕시코','폴란드','헝가리','일본','태국','필리핀','캐나다','영국','아랍에미리트'] %}<option value="{{ n }}">{% endfor %}</datalist></div>
+      <div class="col-md-4 d-flex align-items-end"><span class="badge dir-badge dir-{{ emp.direction if emp else DIR.code }}">{{ DIRECTIONS[emp.direction if emp else DIR.code].label }} · {{ DIRECTIONS[emp.direction if emp else DIR.code].title }}</span></div>
       <div class="w-100 m-0"></div>
       <div class="col-md-2"><label class="form-label">사번</label><input name="emp_no" value="{{ val('emp_no') }}" class="form-control" placeholder="자동"></div>
       <div class="col-md-3"><label class="form-label">이름(한글) *</label><input name="name_ko" value="{{ val('name_ko') }}" class="form-control" required></div>
       <div class="col-md-3"><label class="form-label">이름(영문)</label><input name="name_en" value="{{ val('name_en') }}" class="form-control"></div>
-      <div class="col-md-2"><label class="form-label">국적 *</label><input name="nationality" value="{{ val('nationality') }}" class="form-control" required list="natList">
+      <div class="col-md-2"><label class="form-label">{{ DIR.fields.nationality }} *</label><input name="nationality" value="{{ val('nationality') }}" class="form-control" required list="natList">
         <datalist id="natList">{% for n in ['베트남','네팔','우즈베키스탄','필리핀','인도네시아','캄보디아','미얀마','몽골','중국','인도','미국','태국','스리랑카','방글라데시'] %}<option value="{{ n }}">{% endfor %}</datalist></div>
       <div class="col-md-2"><label class="form-label">선호 언어</label>
         <select name="language" class="form-select">{% for code, name in [('en','English'),('ko','한국어'),('vi','Tiếng Việt'),('ne','नेपाली'),('uz','Oʻzbek'),('id','Bahasa'),('km','ខ្មែរ'),('my','မြန်မာ'),('mn','Монгол'),('zh','中文')] %}<option value="{{ code }}" {{ 'selected' if val('language')|trim == code }}>{{ name }}</option>{% endfor %}</select></div>
@@ -29,17 +34,17 @@
     </div>
     <h6 class="text-primary">비자·일정</h6>
     <div class="row g-3 mb-4">
-      <div class="col-md-2"><label class="form-label">비자 종류 *</label><input name="visa_type" value="{{ val('visa_type') }}" class="form-control" list="visaList" required>
+      <div class="col-md-2"><label class="form-label">{{ DIR.fields.visa_type }} *</label><input name="visa_type" value="{{ val('visa_type') }}" class="form-control" list="visaList" required>
         <datalist id="visaList">{% for v in visas %}<option value="{{ v }}">{% endfor %}</datalist></div>
-      <div class="col-md-2"><label class="form-label">비자 만료일 *</label><input type="date" name="visa_expiry" value="{{ val('visa_expiry') }}" class="form-control" required></div>
+      <div class="col-md-2"><label class="form-label">{{ DIR.fields.visa_expiry }} *</label><input type="date" name="visa_expiry" value="{{ val('visa_expiry') }}" class="form-control" required></div>
       <div class="col-md-2"><label class="form-label">입사일 *</label><input type="date" name="hire_date" value="{{ val('hire_date') }}" class="form-control" required></div>
-      <div class="col-md-2"><label class="form-label">입국일</label><input type="date" name="entry_date" value="{{ val('entry_date') }}" class="form-control"></div>
-      <div class="col-md-2"><label class="form-label">계약 만료일</label><input type="date" name="contract_end" value="{{ val('contract_end') }}" class="form-control"></div>
-      <div class="col-md-2"><label class="form-label">퇴사(예정)일</label><input type="date" name="resignation_date" value="{{ val('resignation_date') }}" class="form-control"></div>
+      <div class="col-md-2"><label class="form-label">{{ DIR.fields.entry_date }}</label><input type="date" name="entry_date" value="{{ val('entry_date') }}" class="form-control"></div>
+      <div class="col-md-2"><label class="form-label">{{ DIR.fields.contract_end }}</label><input type="date" name="contract_end" value="{{ val('contract_end') }}" class="form-control"></div>
+      <div class="col-md-2"><label class="form-label">{{ DIR.fields.resignation_date }}</label><input type="date" name="resignation_date" value="{{ val('resignation_date') }}" class="form-control"></div>
     </div>
     <h6 class="text-primary">연락처</h6>
     <div class="row g-3">
-      <div class="col-md-6"><label class="form-label">체류지</label><input name="address" value="{{ val('address') }}" class="form-control"></div>
+      <div class="col-md-6"><label class="form-label">{{ DIR.fields.address }}</label><input name="address" value="{{ val('address') }}" class="form-control"></div>
       <div class="col-md-3"><label class="form-label">전화</label><input name="phone" value="{{ val('phone') }}" class="form-control"></div>
       <div class="col-md-3"><label class="form-label">이메일</label><input type="email" name="email" value="{{ val('email') }}" class="form-control"></div>
       <div class="col-md-3"><label class="form-label">채팅 메신저</label>

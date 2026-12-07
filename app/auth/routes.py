@@ -1,4 +1,5 @@
 """로그인·로그아웃 (관리자/직원 분리), 비밀번호 변경, 언어 전환."""
+import re
 from datetime import datetime
 
 from flask import Blueprint, flash, redirect, render_template, request, session, url_for
@@ -50,6 +51,7 @@ def _do_login(role):
             flash(translate(msg, lang), "warning")
         else:
             login_user(user)
+            session["direction"] = (user.employee.direction if user.employee else session.get("direction")) or "inbound"
             user.last_login_at = datetime.now()
             session["lang"] = user.language or "ko"
             log_activity("login", f"로그인: {user.display_name}", employee_id=user.employee_id)
@@ -93,6 +95,20 @@ def change_password():
             flash(translate("비밀번호가 변경되었습니다.", lang), "success")
             return redirect(_home_for(current_user))
     return render_template("auth/password.html")
+
+
+@bp.route("/direction/<code>")
+def set_direction(code):
+    """관리자: Inbound(국내 외국인) / Outbound(해외 파견) 전환"""
+    from ..direction import DIRECTIONS
+
+    if code in DIRECTIONS and current_user.is_authenticated and current_user.role == "admin":
+        session["direction"] = code
+    ref = request.referrer or ""
+    # 직원·고객사 상세처럼 특정 대상을 보던 화면이면 해당 목록으로, 아니면 보던 화면으로
+    if re.search(r"/\d+(/|$|\?)", ref) or not ref:
+        return redirect(url_for("admin.dashboard"))
+    return redirect(ref)
 
 
 @bp.route("/lang/<code>")

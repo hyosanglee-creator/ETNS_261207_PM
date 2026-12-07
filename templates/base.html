@@ -21,7 +21,14 @@
       <button type="button" class="btn-close btn-close-white" data-bs-dismiss="offcanvas" data-bs-target="#sidebar"></button>
     </div>
     <div class="sidebar-inner">
-      <a class="brand" href="{{ url_for('auth.index') }}"><span class="brand-word">etners</span><span class="brand-sub">{{ _('외국인 임직원 생애주기 관리') }}</span></a>
+      <a class="brand" href="{{ url_for('auth.index') }}"><span class="brand-word">etners</span><span class="brand-sub">{{ _('외국인 임직원 생애주기 관리') if DIR.code == 'inbound' else '해외 파견 임직원 생애주기 관리' }}</span></a>
+      {% if current_user.is_authenticated and current_user.role == 'admin' %}
+      <div class="dir-switch" role="group" aria-label="Inbound / Outbound">
+        {% for code, d in DIRECTIONS.items() %}
+        <a href="{{ url_for('auth.set_direction', code=code) }}" class="{{ 'on' if DIR.code == code }}" title="{{ d.title }}"><i class="bi {{ d.icon }}"></i> {{ d.label }}<small>{{ d.title }}</small></a>
+        {% endfor %}
+      </div>
+      {% endif %}
       {% set ep = request.endpoint or '' %}
       <nav class="nav flex-column">
       {% if current_user.role == 'admin' %}
@@ -62,6 +69,7 @@
   <div class="main">
     <header class="topbar">
       <button class="btn btn-outline-secondary btn-sm d-lg-none" data-bs-toggle="offcanvas" data-bs-target="#sidebar" aria-label="menu"><i class="bi bi-list"></i></button>
+      {% if current_user.is_authenticated and current_user.role == 'admin' %}<span class="dir-badge dir-{{ DIR.code }}" title="{{ DIR.title }}"><i class="bi {{ DIR.icon }}"></i> {{ DIR.label }}</span>{% endif %}
       <div class="fw-semibold text-truncate">{% block page_title %}{% endblock %}</div>
       <div class="ms-auto d-flex align-items-center gap-2">
         {% if current_user.role == 'admin' %}

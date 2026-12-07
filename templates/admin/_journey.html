@@ -6,7 +6,7 @@
   <div class="jhead">
     <div class="min-w-0">
       <div class="jname">{{ emp.name_ko }} <span>{{ emp.name_en }}</span></div>
-      <div class="small-muted">{{ emp.emp_no }} · {{ emp.nationality }} · {{ emp.department or '-' }} · 담당 {{ emp.manager.display_name if emp.manager else '-' }}</div>
+      <div class="small-muted">{{ emp.emp_no }} · {{ emp.nationality }}{% if emp.direction == 'outbound' %} <i class="bi bi-airplane"></i> {{ emp.country or '국가 미지정' }} 파견{% endif %} · {{ emp.department or '-' }} · 담당 {{ emp.manager.display_name if emp.manager else '-' }}</div>
       <div class="d-flex flex-wrap align-items-center gap-2 mt-1">{{ client_tag(emp.client) }}{{ contact_links(emp) }}</div>
     </div>
     <div class="jvisa {{ 'red' if j.visa_days is not none and j.visa_days <= VISA_LEAD_DAYS }}" title="비자 업무는 만료 {{ VISA_LEAD_DAYS }}일 전까지 처리">

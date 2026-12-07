@@ -100,6 +100,7 @@ class LifecycleStage(TimestampMixin, db.Model):
     description = db.Column(db.Text)
     color = db.Column(db.String(20), default="#0d6efd")
     is_active = db.Column(db.Boolean, default=True)
+    direction = db.Column(db.String(10), default="inbound", nullable=False, index=True)  # inbound / outbound
 
     templates = db.relationship("ChecklistTemplate", back_populates="stage", order_by="ChecklistTemplate.order_no")
 
@@ -163,7 +164,10 @@ class Client(TimestampMixin, db.Model):
 
     @property
     def active_employees(self):
-        return [e for e in self.employees if e.is_active]
+        from .direction import current_direction
+
+        d = current_direction()
+        return [e for e in self.employees if e.is_active and (d is None or e.direction == d)]
 
     @property
     def open_notes(self):
@@ -239,7 +243,7 @@ class Employee(TimestampMixin, db.Model):
     position = db.Column(db.String(50))
     hire_date = db.Column(db.Date, nullable=False)
     entry_date = db.Column(db.Date)
-    visa_type = db.Column(db.String(10), nullable=False)
+    visa_type = db.Column(db.String(50), nullable=False)
     visa_expiry = db.Column(db.Date, nullable=False)
     contract_end = db.Column(db.Date)
     resignation_date = db.Column(db.Date)
@@ -252,6 +256,8 @@ class Employee(TimestampMixin, db.Model):
     manager_id = db.Column(db.Integer, db.ForeignKey("users.id", use_alter=True, name="fk_employees_manager"))
     esrm_id = db.Column(db.String(50))
     client_id = db.Column(db.Integer, db.ForeignKey("clients.id"), index=True)
+    direction = db.Column(db.String(10), default="inbound", nullable=False, index=True)  # inbound / outbound
+    country = db.Column(db.String(50))  # 근무 국가 (Outbound: 파견 국가)
     chat_type = db.Column(db.String(20))  # CHAT_TYPES 키. 비우면 앱 안의 문의 화면으로 연결
     chat_id = db.Column(db.String(200))  # 메신저 아이디·번호·오픈채팅 주소 (비우면 전화번호 사용)
     is_active = db.Column(db.Boolean, default=True, nullable=False)
@@ -513,7 +519,7 @@ class Case(TimestampMixin, db.Model):
     title = db.Column(db.String(200), nullable=False)
     situation_type = db.Column(db.String(30))
     nationality = db.Column(db.String(50))
-    visa_type = db.Column(db.String(10))
+    visa_type = db.Column(db.String(50))
     occurred_on = db.Column(db.Date)
     description = db.Column(db.Text)
     response = db.Column(db.Text)

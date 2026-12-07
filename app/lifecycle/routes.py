@@ -31,7 +31,7 @@ def stages():
         if not code or not request.form.get("name_ko"):
             flash("코드와 단계명은 필수입니다.", "danger")
             return redirect(url_for("lifecycle.stages"))
-        dup = LifecycleStage.query.filter_by(code=code).first()
+        dup = LifecycleStage.query.filter_by(code=code).execution_options(all_directions=True).first()
         if dup and dup.id != stage.id:
             flash("이미 있는 단계 코드입니다.", "danger")
             return redirect(url_for("lifecycle.stages"))
@@ -42,6 +42,9 @@ def stages():
         stage.description = request.form.get("description", "").strip()
         stage.color = request.form.get("color") or "#0d6efd"
         if not sid:
+            from ..direction import current_direction
+
+            stage.direction = current_direction() or "inbound"
             db.session.add(stage)
         log_activity("stage_definition", f"생애주기 단계 {'수정' if sid else '추가'}: {stage.name_ko}")
         db.session.commit()

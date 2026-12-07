@@ -4,14 +4,14 @@
 {% block content %}
 <div class="d-flex flex-wrap gap-2 mb-3 align-items-center">
   <a href="{{ url_for('clients.new') }}" class="btn btn-primary"><i class="bi bi-building-add"></i> 고객사 등록</a>
-  <input type="search" id="clientSearch" class="form-control form-control-sm toolbar-search" placeholder="고객사·직원 검색">
+  <input type="search" id="clientSearch" class="form-control form-control-sm toolbar-search" placeholder="{{ '고객사·직원·파견 국가 검색' if DIR.code == 'outbound' else '고객사·직원 검색' }}">
   <a href="{{ url_for('clients.index', inactive=None if show_inactive else '1') }}" class="small ms-auto">{{ '활성 고객사만 보기' if show_inactive else '비활성 포함' }}</a>
 </div>
 <p class="small text-muted mb-3"><span class="client-alert ca-critical">필수</span><span class="client-alert ca-high">중요</span> 표시에 마우스를 올리면 고객사 요청사항·고려사항·계약서 중요 조항을 볼 수 있습니다. <span class="client-cost"><i class="bi bi-cash-coin"></i> 금액</span>은 요청·주택 인테리어 등 비용 합계입니다.</p>
 
 <div class="row g-3" id="clientGrid">
   {% for c in clients %}{% set st = stats[c.id] %}
-  <div class="col-md-6 col-xl-4 client-col" data-search="{{ c.name }} {{ c.industry or '' }} {% for e in c.active_employees %}{{ e.name_ko }} {{ e.name_en }} {% endfor %}">
+  <div class="col-md-6 col-xl-4 client-col" data-search="{{ c.name }} {{ c.industry or '' }} {% for e in c.active_employees %}{{ e.name_ko }} {{ e.name_en }} {{ e.country or '' }} {% endfor %}">
     <div class="ccard {{ 'lvl-' ~ c.alert_level if c.alert_level }}">
       <div class="d-flex align-items-center flex-wrap gap-1">
         <a href="{{ url_for('clients.detail', client_id=c.id) }}" class="cc-title fw-bold text-reset"><i class="bi bi-building"></i> {{ c.name }}</a>
@@ -20,16 +20,19 @@
       </div>
       <div class="small text-muted">{{ c.industry or '업종 미입력' }}{% if c.contract_end %} · 계약 ~{{ c.contract_end|d }} ({{ dday(c.contract_end) }}){% endif %}{% if c.contact_name %} · 담당 {{ c.contact_name }}{% endif %}</div>
       <div class="cc-stats">
-        <span><i class="bi bi-people"></i> 외국인 임직원 <b>{{ st.people }}</b>명</span>
+        <span><i class="bi bi-people"></i> {{ DIR.people }} <b>{{ st.people }}</b>명</span>
         {% if st.urgent %}<span class="text-danger"><i class="bi bi-lightning-charge-fill"></i> 긴급 {{ st.urgent }}</span>{% endif %}
         {% if st.overdue %}<span class="text-danger">기한 지남 {{ st.overdue }}</span>{% endif %}
         {% if st.visa %}<span class="text-warning-emphasis"><i class="bi bi-passport"></i> 비자 임박 {{ st.visa }}</span>{% endif %}
         {% if c.open_notes %}<span><i class="bi bi-list-check"></i> 미처리 요청 {{ c.open_notes|length }}</span>{% endif %}
       </div>
+      {% if DIR.code == 'outbound' and c.active_employees %}
+      <div class="d-flex flex-wrap gap-1 mt-1">{% for country, members in c.active_employees|groupby('country', default='') %}<span class="badge text-bg-dark"><i class="bi bi-globe2"></i> {{ country or '국가 미지정' }} {{ members|length }}</span>{% endfor %}</div>
+      {% endif %}
       <ul class="cc-emps">
         {% for e in c.active_employees %}
         <li><a href="{{ url_for('admin.dashboard', view='people', emp=e.id, scope='all') }}" class="fw-semibold text-truncate" title="생애주기 보기">{{ e.name_ko }}</a>
-          <span class="text-muted small text-truncate">{{ e.nationality }} · {{ e.visa_type }}</span>
+          <span class="text-muted small text-truncate">{% if e.direction == 'outbound' %}<i class="bi bi-airplane"></i> {{ e.country or '-' }}{% else %}{{ e.nationality }}{% endif %} · {{ e.visa_type }}</span>
           <span class="ms-auto">{{ contact_links(e) }}</span></li>
         {% else %}<li class="text-muted">소속 직원이 없습니다.</li>{% endfor %}
       </ul>

@@ -55,16 +55,18 @@
 {% if view == 'board' %}
 {# ================= 직원별 대시보드: 한 사람 = 가로 카드 (이름 + 생애주기) ================= #}
 <div class="pboard" id="pboard">
-  {% for c, rows in board_groups %}
-  <div class="client-group-head" data-group>{{ client_tag(c) }}<span class="cg-count">외국인 임직원 {{ rows|length }}명</span></div>
+  {% for country, cgroups in board_groups %}
+  {% if country %}<div class="country-head" data-country><i class="bi bi-globe2"></i> {{ country }}<span class="cg-count">{{ DIR.people }} {{ cgroups|sum(attribute='1', start=[])|length }}명 · 고객사 {{ cgroups|length }}곳</span></div>{% endif %}
+  {% for c, rows in cgroups %}
+  <div class="client-group-head" data-group>{{ client_tag(c) }}<span class="cg-count">{% if country %}{{ country }} · {% endif %}{{ DIR.people }} {{ rows|length }}명</span></div>
   {% for r in rows %}{% set e = r.emp %}{% set sm = r.sm %}
-  <div class="pcard {{ 'is-urgent' if sm.urgent or sm.overdue }}" data-search="{{ e.name_ko }} {{ e.name_en }} {{ e.nationality }} {{ e.visa_type }} {{ e.emp_no }} {{ c.name if c else '' }}">
+  <div class="pcard {{ 'is-urgent' if sm.urgent or sm.overdue }}" data-search="{{ e.name_ko }} {{ e.name_en }} {{ e.nationality }} {{ e.country or '' }} {{ e.visa_type }} {{ e.emp_no }} {{ c.name if c else '' }}">
     <div class="pc-head">
       <a href="{{ url_for('admin.dashboard', scope=scope, view='people', emp=e.id) }}" class="pc-name" title="생애주기 상세 보기">
         <b>{{ e.name_ko }}</b><span>{{ e.name_en }}</span>
       </a>
       <span class="pc-contact">{{ contact_links(e) }}</span>
-      <span class="pc-meta">{{ e.nationality }} · {{ e.department or '-' }} · {{ e.visa_type }} 만료
+      <span class="pc-meta">{% if e.direction == 'outbound' %}<i class="bi bi-airplane"></i> {{ e.country or '국가 미지정' }}{% else %}{{ e.nationality }}{% endif %} · {{ e.department or '-' }} · {{ e.visa_type }} 만료
         <b class="{{ 'text-danger' if r.visa_soon }}">{{ e.visa_expiry|d }} ({{ dday(e.visa_expiry) }})</b></span>
       <span class="pc-flags">
         {% if sm.overdue %}<span class="badge pc-b-overdue">기한 지남 {{ sm.overdue }}</span>{% endif %}
@@ -87,6 +89,7 @@
       {% endfor %}
     </div>
   </div>
+  {% endfor %}
   {% endfor %}
   {% else %}
   <div class="card card-body text-center text-muted py-5">{{ '조건에 맞는 직원이 없습니다.' if flt else ('담당 직원이 없습니다. 전체 보기로 전환해 보세요.' if scope == 'mine' else '등록된 직원이 없습니다.') }}</div>
@@ -126,22 +129,28 @@
 {# ================= 직원별 생애주기: 고객사(대분류) 안에 직원 대시보드를 모두 펼침 ================= #}
 {% if groups %}
 <div class="client-jump">
-  {% for c, members in groups %}
-  <a href="#client-{{ c.id if c else 'none' }}" class="cj-chip"><i class="bi bi-building"></i> {{ c.name if c else '고객사 미지정' }} <b>{{ members|length }}</b>{% if c and c.alert_level %} <i class="bi bi-exclamation-triangle-fill text-{{ 'danger' if c.alert_level == 'critical' else 'warning' }}"></i>{% endif %}</a>
-  {% endfor %}
+  {% for country, cgroups in groups %}{% set gi = loop.index %}
+  {% for c, members in cgroups %}
+  <a href="#client-{{ gi }}-{{ c.id if c else 'none' }}" class="cj-chip">{% if country %}<i class="bi bi-globe2"></i> {{ country }} ·{% else %}<i class="bi bi-building"></i>{% endif %} {{ c.name if c else '고객사 미지정' }} <b>{{ members|length }}</b>{% if c and c.alert_level %} <i class="bi bi-exclamation-triangle-fill text-{{ 'danger' if c.alert_level == 'critical' else 'warning' }}"></i>{% endif %}</a>
+  {% endfor %}{% endfor %}
 </div>
 {% endif %}
 <div id="journeys">
-  {% for c, members in groups %}
-  <section class="client-section" id="client-{{ c.id if c else 'none' }}">
-    <div class="client-group-head" data-group>{{ client_tag(c) }}<span class="cg-count">외국인 임직원 {{ members|length }}명</span></div>
+  {% for country, cgroups in groups %}{% set gi = loop.index %}
+  <div class="country-block" data-country>
+  {% if country %}<div class="country-head"><i class="bi bi-globe2"></i> {{ country }}<span class="cg-count">{{ DIR.people }} {{ cgroups|sum(attribute='1', start=[])|length }}명 · 고객사 {{ cgroups|length }}곳</span></div>{% endif %}
+  {% for c, members in cgroups %}
+  <section class="client-section" id="client-{{ gi }}-{{ c.id if c else 'none' }}">
+    <div class="client-group-head" data-group>{{ client_tag(c) }}<span class="cg-count">{% if country %}{{ country }} · {% endif %}{{ DIR.people }} {{ members|length }}명</span></div>
     {% for e in members %}
     <div class="journey-box {{ 'is-target' if e.id == selected and request.args.get('emp') }}" id="emp-{{ e.id }}" data-emp="{{ e.id }}"
-         data-search="{{ e.name_ko }} {{ e.name_en }} {{ e.nationality }} {{ e.visa_type }} {{ e.emp_no }} {{ c.name if c else '' }}">
+         data-search="{{ e.name_ko }} {{ e.name_en }} {{ e.nationality }} {{ e.country or '' }} {{ e.visa_type }} {{ e.emp_no }} {{ c.name if c else '' }}">
       {% with j = journeys[e.id] %}{% include 'admin/_journey.html' %}{% endwith %}
     </div>
     {% endfor %}
   </section>
+  {% endfor %}
+  </div>
   {% else %}
   <div class="card card-body text-center text-muted py-5">{{ '담당 직원이 없습니다. 전체 보기로 전환해 보세요.' if scope == 'mine' else '조건에 맞는 직원이 없습니다.' }}</div>
   {% endfor %}
@@ -164,11 +173,17 @@ function hideEmptyGroups(root, itemSel) {
     while (n && !n.hasAttribute("data-group")) { if (n.matches(itemSel) && !n.classList.contains("d-none")) any = true; n = n.nextElementSibling; }
     h.classList.toggle("d-none", !any);
   });
+  document.querySelectorAll(root + " [data-country]").forEach((h) => {
+    let n = h.nextElementSibling, any = false;
+    while (n && !n.hasAttribute("data-country")) { if (n.matches(itemSel) && !n.classList.contains("d-none")) any = true; n = n.nextElementSibling; }
+    h.classList.toggle("d-none", !any);
+  });
 }
 document.getElementById("peopleSearch")?.addEventListener("input", (ev) => {
   const q = ev.target.value.trim().toLowerCase();
   document.querySelectorAll("#journeys .journey-box").forEach((b) => b.classList.toggle("d-none", !!q && !b.dataset.search.toLowerCase().includes(q)));
   document.querySelectorAll("#journeys .client-section").forEach((sec) => sec.classList.toggle("d-none", !sec.querySelector(".journey-box:not(.d-none)")));
+  document.querySelectorAll("#journeys .country-block").forEach((b) => b.classList.toggle("d-none", !b.querySelector(".journey-box:not(.d-none)")));
 });
 document.querySelector("#journeys .journey-box.is-target")?.scrollIntoView({ block: "start" });
 initJourney({

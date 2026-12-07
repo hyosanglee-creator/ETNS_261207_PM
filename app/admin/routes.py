@@ -22,11 +22,11 @@ from ..utils import admin_required, parse_date
 bp = Blueprint("admin", __name__, url_prefix="/admin")
 
 EMP_FIELDS = ["emp_no", "name_ko", "name_en", "nationality", "department", "position", "hire_date", "entry_date",
-              "visa_type", "visa_expiry", "contract_end", "resignation_date", "address", "phone", "email", "language", "chat_type", "chat_id"]
+              "visa_type", "visa_expiry", "contract_end", "resignation_date", "address", "phone", "email", "language", "chat_type", "chat_id", "country"]
 DATE_FIELDS = {"hire_date", "entry_date", "visa_expiry", "contract_end", "resignation_date"}
 REQUIRED = {"name_ko": "이름", "nationality": "국적", "visa_type": "비자", "hire_date": "입사일", "visa_expiry": "비자 만료일"}
 CSV_HEADERS = ["사번", "이름(한글)", "이름(영문)", "국적", "부서", "직급", "입사일", "입국일", "비자", "비자만료일",
-               "계약만료일", "퇴사일", "체류지", "전화", "이메일", "언어", "단계코드", "담당자ID", "고객사"]
+               "계약만료일", "퇴사일", "체류지", "전화", "이메일", "언어", "단계코드", "담당자ID", "고객사", "근무국가"]
 
 
 def managers():
@@ -111,8 +111,10 @@ def dashboard():
     stages = LifecycleStage.query.filter_by(is_active=True).order_by(LifecycleStage.order_no).all()
     summaries = {e.id: _emp_summary(e) for e in emps}
     # 고객사(대분류) -> 소속 직원
-    groups = [(c, sorted(members, key=lambda e: (-summaries[e.id]["urgent"], -summaries[e.id]["overdue"], e.name_ko)))
-              for c, members in client_groups(emps)]
+    groups = [(country, [(c, sorted(members, key=lambda e: (-summaries[e.id]["urgent"], -summaries[e.id]["overdue"],
+                                                             e.name_ko)))
+                         for c, members in cgroups])
+              for country, cgroups in country_client_groups(emps)]
     selected = request.args.get("emp", type=int)
     if selected not in summaries:
         ranked = sorted(emps, key=lambda e: (-summaries[e.id]["urgent"], -summaries[e.id]["overdue"], e.name_ko))
@@ -139,8 +141,8 @@ def dashboard():
 
         changes = recent_changes(current_user.id)
         stage_q = request.args.get("stage", type=int)
-        for _, members in groups:
-            for e in members:
+        for _, cgroups in groups:
+            for e in (e for _, members in cgroups for e in members):
                 journeys[e.id] = journey_context(e, stage_q if e.id == request.args.get("emp", type=int) else None,
                                                  changes)
     ctx = {}
@@ -148,13 +150,27 @@ def dashboard():
     if board is not None:
         order = {r["emp"].id: n for n, r in enumerate(board)}
         by_id = {r["emp"].id: r for r in board}
-        board_groups = [(c, sorted((by_id[e.id] for e in members), key=lambda r: order[r["emp"].id]))
-                        for c, members in client_groups([r["emp"] for r in board])]
-    return render_template("admin/dashboard.html", groups=[g for g in groups if g[1]], summaries=summaries,
+        board_groups = [(country, [(c, sorted((by_id[e.id] for e in members), key=lambda r: order[r["emp"].id]))
+                                   for c, members in cgroups])
+                        for country, cgroups in country_client_groups([r["emp"] for r in board])]
+    return render_template("admin/dashboard.html", groups=groups, summaries=summaries,
                            selected=selected, scope=scope, mine_count=mine_count, kpi=kpi, j=ctx, view=view,
                            flt=flt, inbox=inbox, board=board, board_groups=board_groups, pkpi=pkpi, stages=stages,
                            journeys=journeys,
                            clients=Client.query.filter_by(is_active=True).order_by(Client.name).all(), client_f=client_f)
+
+
+def country_client_groups(emps):
+    """[(파견 국가, [(고객사, 직원들)])]. Inbound 는 국가 구분 없이 [(None, 고객사 묶음)]"""
+    from ..direction import current_direction
+
+    if current_direction() != "outbound":
+        return [(None, client_groups(emps))] if emps else []
+    by_country = {}
+    for e in emps:
+        by_country.setdefault(e.country or "", []).append(e)
+    return [(country or "국가 미지정", client_groups(members))
+            for country, members in sorted(by_country.items(), key=lambda kv: (kv[0] == "", kv[0]))]
 
 
 def client_groups(emps):
@@ -302,6 +318,8 @@ def _filtered_employees():
     if a.get("q"):
         like = f"%{a['q']}%"
         q = q.filter(or_(Employee.name_ko.ilike(like), Employee.name_en.ilike(like), Employee.emp_no.ilike(like)))
+    if a.get("country"):
+        q = q.filter(Employee.country == a["country"])
     if a.get("client") == "none":
         q = q.filter(Employee.client_id.is_(None))
     elif a.get("client", "").isdigit():
@@ -319,8 +337,12 @@ def _filtered_employees():
            "visa": Employee.visa_expiry, "nationality": Employee.nationality, "dept": Employee.department,
            "stage": Employee.current_stage_id}.get(sort)
     if sort == "client" or col is None:
+        from ..direction import current_direction
+
         q = q.outerjoin(Client, Employee.client_id == Client.id)
         name = Client.name.desc() if direction == "desc" else Client.name.asc()
+        if current_direction() == "outbound":
+            return q.order_by(Employee.country.is_(None), Employee.country, Client.id.is_(None), name, Employee.name_ko)
         return q.order_by(Client.id.is_(None), name, Employee.name_ko)
     return q.order_by(col.desc() if direction == "desc" else col.asc())
 
@@ -337,6 +359,7 @@ def employees():
         "stages": LifecycleStage.query.order_by(LifecycleStage.order_no).all(),
         "managers": managers(),
         "clients": Client.query.order_by(Client.name).all(),
+        "countries": [r[0] for r in db.session.query(Employee.country).distinct().order_by(Employee.country) if r[0]],
     }
     progress = {e.id: stage_progress(e)[0] for e in pagination.items}
     return render_template("admin/employees.html", pagination=pagination, opts=opts, progress=progress)
@@ -366,6 +389,12 @@ def _read_form(form, emp=None):
     if stage_id:
         data["current_stage_id"] = stage_id
     data["client_id"] = form.get("client_id", type=int) or None
+    from ..direction import current_direction
+
+    if not emp:
+        data["direction"] = current_direction() or "inbound"
+    if (emp.direction if emp else data.get("direction")) == "outbound" and not data.get("country"):
+        errors.append("파견 국가는 필수입니다.")
     if data.get("chat_type") not in CHAT_TYPES:
         data["chat_type"] = None
     return data, errors
@@ -389,7 +418,9 @@ def employee_new():
         db.session.commit()
         flash(f"{emp.name_ko} 직원을 등록했습니다. 로그인 ID: {emp.emp_no.lower()} / 초기 비밀번호: 1234", "success")
         return redirect(url_for("admin.employee_detail", emp_id=emp.id))
-    return render_template("admin/employee_form.html", emp=None, form={"emp_no": next_emp_no(), "client_id": request.args.get("client_id", "")}, stages=_stages(),
+    return render_template("admin/employee_form.html", emp=None, form={"emp_no": next_emp_no(), "client_id": request.args.get("client_id", ""),
+                                                    "nationality": "대한민국" if session.get("direction") == "outbound" else "",
+                                                    "language": "ko" if session.get("direction") == "outbound" else "en"}, stages=_stages(),
                            managers=managers(), visas=VISA_TYPES, clients=_clients())
 
 
@@ -513,7 +544,7 @@ def employees_export():
         rows.append([e.emp_no, e.name_ko, e.name_en, e.nationality, e.department, e.position, e.hire_date,
                      e.entry_date or "", e.visa_type, e.visa_expiry, e.contract_end or "", e.resignation_date or "",
                      e.address or "", e.phone or "", e.email or "", e.language or "",
-                     e.stage.code if e.stage else "", e.manager_id or "", e.client.name if e.client else ""])
+                     e.stage.code if e.stage else "", e.manager_id or "", e.client.name if e.client else "", e.country or ""])
     return _csv_response(rows, f"employees_{date.today():%Y%m%d}.csv")
 
 
@@ -522,7 +553,7 @@ def employees_export():
 def employees_import_template():
     return _csv_response([CSV_HEADERS, ["", "홍길동", "Hong Gil-dong", "베트남", "생산1팀", "사원", "2026-12-01", "2026-11-28",
                                         "E-9", "2029-11-27", "2029-11-27", "", "경기도 안산시", "010-0000-0000",
-                                        "hong@example.com", "vi", "RECRUIT", "", ""]], "employee_import_template.csv")
+                                        "hong@example.com", "vi", "RECRUIT", "", "", ""]], "employee_import_template.csv")
 
 
 def _decode(raw: bytes) -> str:
@@ -572,7 +603,7 @@ def _parse_import(text):
     stages = {s.code: s.id for s in LifecycleStage.query.all()}
     keys = ["emp_no", "name_ko", "name_en", "nationality", "department", "position", "hire_date", "entry_date",
             "visa_type", "visa_expiry", "contract_end", "resignation_date", "address", "phone", "email", "language",
-            "stage", "manager_id", "client"]
+            "stage", "manager_id", "client", "country"]
     clients = {c.name: c.id for c in Client.query.all()}
     rows, seen = [], set()
     for n, raw in enumerate(reader, start=2):
@@ -602,6 +633,10 @@ def _parse_import(text):
         except ValueError:
             errs.append("담당자ID 오류")
             rec["manager_id"] = current_user.id
+        rec["country"] = rec.get("country") or None
+        from ..direction import current_direction
+
+        rec["direction"] = current_direction() or "inbound"
         cname = rec.pop("client", "")
         rec["client_id"] = clients.get(cname) if cname else None
         if cname and not rec["client_id"]:

@@ -102,6 +102,9 @@ def create_app(config_class=DevelopmentConfig):
 
     with app.app_context():
         register_listeners()
+    from .direction import register_direction_filter
+
+    register_direction_filter()
 
     _register_blueprints(app)
     _register_template_helpers(app)
@@ -154,6 +157,7 @@ def _register_template_helpers(app):
         BASE_DATE_TYPES, CHAT_TYPES, NOTE_IMPORTANCE, NOTE_KIND_ICONS, NOTE_KINDS, PRIORITY_LABELS, SITUATION_TYPES, STATUS_LABELS, STATUS_LABELS_EN,
         VISA_LEAD_DAYS,
     )
+    from .direction import DIRECTIONS, direction_info
     from .utils import dday_label, get_lang, visa_level
 
     @app.context_processor
@@ -172,6 +176,8 @@ def _register_template_helpers(app):
             "PRIORITY_LABELS": PRIORITY_LABELS,
             "VISA_LEAD_DAYS": VISA_LEAD_DAYS,
             "NOTE_KINDS": NOTE_KINDS,
+            "DIR": direction_info(),
+            "DIRECTIONS": DIRECTIONS,
             "CHAT_TYPES": CHAT_TYPES,
             "NOTE_KIND_ICONS": NOTE_KIND_ICONS,
             "NOTE_IMPORTANCE": NOTE_IMPORTANCE,
@@ -266,7 +272,9 @@ def _ensure_columns():
     """기존 DB 에 새 컬럼이 없으면 추가 (간단 마이그레이션)."""
     wanted = {"checklist_items": [("priority", "VARCHAR(10)")], "laws": [("keywords", "JSON")],
               "employees": [("client_id", "INTEGER REFERENCES clients(id)"), ("chat_type", "VARCHAR(20)"),
-                            ("chat_id", "VARCHAR(200)")],
+                            ("chat_id", "VARCHAR(200)"), ("direction", "VARCHAR(10) NOT NULL DEFAULT 'inbound'"),
+                            ("country", "VARCHAR(50)")],
+              "lifecycle_stages": [("direction", "VARCHAR(10) NOT NULL DEFAULT 'inbound'")],
               "client_notes": [("cost", "INTEGER"), ("cost_paid", "BOOLEAN NOT NULL DEFAULT {false}")]}
     from sqlalchemy import inspect as sa_inspect
 
