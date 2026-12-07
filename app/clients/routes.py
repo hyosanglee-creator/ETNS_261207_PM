@@ -8,6 +8,7 @@ from flask import Blueprint, abort, current_app, flash, redirect, render_templat
 from flask_login import current_user
 from werkzeug.utils import secure_filename
 
+from .. import storage
 from ..extensions import db
 from ..models import NOTE_IMPORTANCE, NOTE_KINDS, Client, ClientNote, Employee
 from ..utils import admin_required, allowed_file, parse_date
@@ -232,8 +233,8 @@ def note_delete(note_id):
 
 
 # ---------------------------------------------------------------- 계약서 파일
-def _contract_folder(client):
-    return Path(current_app.config["UPLOAD_FOLDER"]) / "clients" / str(client.id)
+def _contract_path(client, name):
+    return f"clients/{client.id}/{name}"
 
 
 @bp.route("/<int:client_id>/contract", methods=["POST"])
@@ -246,11 +247,16 @@ def contract_upload(client_id):
     elif not allowed_file(f.filename, CONTRACT_EXTENSIONS):
         flash("PDF, Word, 한글(HWP), 이미지 파일만 올릴 수 있습니다.", "danger")
     else:
-        folder = _contract_folder(client)
-        folder.mkdir(parents=True, exist_ok=True)
         ext = f.filename.rsplit(".", 1)[1].lower()
         name = f"{secure_filename(f.filename.rsplit('.', 1)[0]) or 'contract'}_{uuid.uuid4().hex[:8]}.{ext}"
-        f.save(folder / name)
+        try:
+            storage.save(f, _contract_path(client, name))
+        except ValueError as e:
+            flash(str(e), "danger")
+            return redirect(url_for("clients.detail", client_id=client.id))
+        old = client.contract_file
+        if old:
+            storage.delete(_contract_path(client, old))
         client.contract_file = name
         client.contract_file_name = f.filename
         db.session.commit()
@@ -264,5 +270,4 @@ def contract_download(client_id):
     client = db.get_or_404(Client, client_id)
     if not client.contract_file:
         abort(404)
-    return send_from_directory(_contract_folder(client), client.contract_file, as_attachment=True,
-                               download_name=client.contract_file_name or client.contract_file)
+    return storage.send(_contract_path(client, client.contract_file), client.contract_file_name or client.contract_file)

@@ -106,11 +106,13 @@ def create_app(config_class=DevelopmentConfig):
     _register_blueprints(app)
     _register_template_helpers(app)
     _register_errors(app)
+    _register_health(app)
     _register_cli(app)
 
     with app.app_context():
         db.create_all()
         _ensure_columns()
+        _lock_down_postgres(app)
         setup_fts(app)
         from .seed import backfill, seed_if_empty
 
@@ -235,6 +237,31 @@ def _client_alert_count():
     return sum(1 for c in Client.query.filter_by(is_active=True).all() if c.alert_level == "critical")
 
 
+def _lock_down_postgres(app):
+    """Supabase: 외부 데이터 API(anon·authenticated)로 표를 읽지 못하게 한다.
+    RLS 를 켜고 정책은 두지 않는다 → 웹앱(테이블 소유자 postgres)만 접근 가능. 새로 생긴 표에도 적용."""
+    if is_sqlite():
+        return
+    try:
+        with db.engine.begin() as conn:
+            open_tables = [r[0] for r in conn.execute(text(
+                "select tablename from pg_tables where schemaname = 'public' and not rowsecurity"))]
+            api_roles = [r[0] for r in conn.execute(text(
+                "select rolname from pg_roles where rolname in ('anon', 'authenticated')"))]
+            for t in open_tables:
+                conn.execute(text(f'alter table public."{t}" enable row level security'))
+                for role in api_roles:
+                    conn.execute(text(f'revoke all on table public."{t}" from {role}'))
+            if api_roles:
+                roles = ", ".join(api_roles)
+                conn.execute(text(f"alter default privileges in schema public revoke all on tables from {roles}"))
+                conn.execute(text(f"alter default privileges in schema public revoke all on sequences from {roles}"))
+        if open_tables:
+            app.logger.info("RLS 적용: %s", ", ".join(open_tables))
+    except Exception as e:  # noqa: BLE001
+        app.logger.warning("Postgres 보안 설정을 적용하지 못했습니다: %s", e)
+
+
 def _ensure_columns():
     """기존 DB 에 새 컬럼이 없으면 추가 (간단 마이그레이션)."""
     wanted = {"checklist_items": [("priority", "VARCHAR(10)")], "laws": [("keywords", "JSON")],
@@ -253,6 +280,27 @@ def _ensure_columns():
             for name, typ in cols:
                 if name not in have:
                     conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {typ.format(false=false)}"))
+
+
+def _register_health(app):
+    @app.route("/healthz")
+    def healthz():
+        """상태 확인 (로그인 불필요, 민감 정보 없음): 서버 시각·DB 종류·파일 저장소"""
+        from datetime import datetime
+
+        from flask import jsonify
+
+        from . import storage
+        from .models import LifecycleStage
+
+        try:
+            ok = LifecycleStage.query.count() > 0
+        except Exception:  # noqa: BLE001
+            db.session.rollback()
+            ok = False
+        return jsonify({"time": datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "date": date.today().isoformat(),
+                        "db": db.engine.dialect.name, "db_ok": ok,
+                        "files": "supabase-storage" if storage.using_supabase() else "local"})
 
 
 def _register_errors(app):

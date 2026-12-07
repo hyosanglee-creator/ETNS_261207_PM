@@ -93,7 +93,9 @@ run.py             실행 진입점
 - Vercel 운영 환경 변수 `DATABASE_URL`에 Supabase 트랜잭션 풀러 주소(포트 6543)가 들어 있습니다. Vercel 함수는 `vercel.json`에서 서울(icn1)로 지정했습니다.
 - 접속 정보는 앱 폴더의 `.env.supabase`에 있습니다 (git·Vercel 업로드에서 제외). 이 파일을 잃어버리면 Supabase 대시보드 → Project Settings → Database에서 비밀번호를 다시 설정하세요.
 - 로컬에서 실행할 때는 `DATABASE_URL`이 없으므로 기존처럼 `instance/app.db`(SQLite)를 씁니다. 로컬에서 Supabase에 붙으려면 `DATABASE_URL`을 `.env`에 넣으면 됩니다.
-- 업로드한 문서·계약서 파일은 아직 Vercel 임시 폴더(`/tmp`)에 저장되므로 서버가 다시 시작되면 사라집니다.
+- 업로드한 직원 서류·고객사 계약서는 Supabase Storage의 비공개 버킷 `uploads`에 저장됩니다 (Vercel 환경 변수 `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`). 로컬에서는 `uploads/` 폴더를 씁니다. Vercel 요청 크기 제한 때문에 한 번에 올릴 수 있는 파일은 약 4MB까지입니다.
+- 보안: 모든 표에 RLS를 켜고 Supabase 공개 API(anon·authenticated) 권한을 회수했습니다. 웹앱(테이블 소유자)만 데이터에 접근하며, 앱이 시작될 때 새 표에도 자동으로 적용됩니다.
+- 서버 시간대는 `APP_TIMEZONE`(기본 Asia/Seoul)으로 맞춥니다. `/healthz`에서 서버 시각·DB·파일 저장소 상태를 확인할 수 있습니다.
 
 ### ESRM 실제 연동
 

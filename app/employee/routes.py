@@ -76,14 +76,14 @@ def save_upload(file, emp, item=None, doc_name=None):
         raise ValueError("파일을 선택해 주세요.")
     if not allowed_file(file.filename, current_app.config["ALLOWED_EXTENSIONS"]):
         raise ValueError("허용되지 않는 파일 형식입니다.")
-    folder = Path(current_app.config["UPLOAD_FOLDER"]) / str(emp.id)
-    folder.mkdir(parents=True, exist_ok=True)
     ext = file.filename.rsplit(".", 1)[1].lower()
     base = secure_filename(file.filename.rsplit(".", 1)[0]) or "file"
     from datetime import datetime
 
     stored = f"{datetime.now():%Y%m%d%H%M%S}_{base}.{ext}"
-    file.save(folder / stored)
+    from .. import storage
+
+    storage.save(file, f"{emp.id}/{stored}")
     doc = Document(employee_id=emp.id, checklist_item_id=item.id if item else None,
                    doc_name=doc_name or file.filename, file_path=f"{emp.id}/{stored}",
                    original_name=file.filename, uploaded_by=current_user.id)

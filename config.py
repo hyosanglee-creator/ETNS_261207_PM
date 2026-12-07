@@ -7,6 +7,26 @@ from dotenv import load_dotenv
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR / ".env")
 
+# 서버 시간대: Vercel 은 UTC 로 돌기 때문에 한국 시간으로 맞춘다 (D-day·기한·이력 시각)
+APP_TIMEZONE = os.getenv("APP_TIMEZONE", "Asia/Seoul")
+
+
+def _apply_timezone(name):
+    import time
+
+    if not hasattr(time, "tzset"):  # Windows: 운영체제 시간대를 그대로 사용
+        return
+    if Path("/usr/share/zoneinfo", name).exists():
+        os.environ["TZ"] = name
+    elif name == "Asia/Seoul":
+        os.environ["TZ"] = "KST-9"  # 시간대 파일이 없는 서버용 (한국은 서머타임 없음)
+    else:
+        return
+    time.tzset()
+
+
+_apply_timezone(APP_TIMEZONE)
+
 # Vercel(서버리스)에서는 /tmp 만 쓸 수 있다 → DB·업로드를 /tmp 에 두고 시작할 때마다 샘플 데이터로 채운다
 ON_VERCEL = bool(os.getenv("VERCEL"))
 INSTANCE_DIR = Path("/tmp/instance") if ON_VERCEL else BASE_DIR / "instance"
@@ -33,6 +53,10 @@ class Config:
     SQLALCHEMY_DATABASE_URI = _database_url()
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     UPLOAD_FOLDER = str(UPLOAD_DIR)
+    # 업로드 파일을 Supabase Storage 에 저장 (세 값이 있으면 사용, 없으면 UPLOAD_FOLDER)
+    SUPABASE_URL = os.getenv("SUPABASE_URL", "")
+    SUPABASE_SERVICE_ROLE_KEY = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "")
+    SUPABASE_STORAGE_BUCKET = os.getenv("SUPABASE_STORAGE_BUCKET", "uploads")
     MAX_CONTENT_LENGTH = 10 * 1024 * 1024  # 10MB
     ALLOWED_EXTENSIONS = {"pdf", "jpg", "jpeg", "png"}
     WTF_CSRF_TIME_LIMIT = None

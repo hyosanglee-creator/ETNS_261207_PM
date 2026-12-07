@@ -461,3 +461,9 @@ def test_clients_notes_costs_and_contacts(app, client):
     r = client.get(f"/admin/employees/{emp_id}/edit")
     assert "채팅 메신저" in r.get_data(as_text=True) and "고객사" in r.get_data(as_text=True)
     assert client.get("/admin/employees/export").get_data(as_text=True).splitlines()[0].endswith("고객사")
+
+
+def test_healthz(client):
+    data = client.get("/healthz").get_json()
+    assert data["db"] == "sqlite" and data["db_ok"] is True and data["files"] == "local"
+    assert data["date"] == date.today().isoformat()

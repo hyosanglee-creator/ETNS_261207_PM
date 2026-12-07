@@ -268,6 +268,6 @@ def advance(emp_id):
 def document(doc_id):
     doc = db.get_or_404(Document, doc_id)
     check_employee_access(doc.employee_id)
-    folder = Path(current_app.config["UPLOAD_FOLDER"])
-    sub, name = doc.file_path.rsplit("/", 1)
-    return send_from_directory(folder / sub, name, as_attachment=True, download_name=doc.original_name or name)
+    from .. import storage
+
+    return storage.send(doc.file_path, doc.original_name or doc.file_path.rsplit("/", 1)[-1])
