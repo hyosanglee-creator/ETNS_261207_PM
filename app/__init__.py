@@ -116,20 +116,22 @@ def _register_blueprints(app):
     from .admin.routes import bp as admin_bp
     from .auth.routes import bp as auth_bp
     from .cases.routes import bp as cases_bp
+    from .clients.routes import bp as clients_bp
     from .employee.routes import bp as employee_bp
     from .esrm.routes import bp as esrm_bp
     from .gantt.routes import bp as gantt_bp
     from .laws.routes import bp as laws_bp
     from .lifecycle.routes import bp as lifecycle_bp
 
-    for bp in (auth_bp, admin_bp, employee_bp, lifecycle_bp, gantt_bp, cases_bp, laws_bp, esrm_bp):
+    for bp in (auth_bp, admin_bp, clients_bp, employee_bp, lifecycle_bp, gantt_bp, cases_bp, laws_bp, esrm_bp):
         app.register_blueprint(bp)
 
 
 def _register_template_helpers(app):
     from .i18n import translate
     from .models import (
-        BASE_DATE_TYPES, PRIORITY_LABELS, SITUATION_TYPES, STATUS_LABELS, STATUS_LABELS_EN, VISA_LEAD_DAYS,
+        BASE_DATE_TYPES, CHAT_TYPES, NOTE_IMPORTANCE, NOTE_KIND_ICONS, NOTE_KINDS, PRIORITY_LABELS, SITUATION_TYPES, STATUS_LABELS, STATUS_LABELS_EN,
+        VISA_LEAD_DAYS,
     )
     from .utils import dday_label, get_lang, visa_level
 
@@ -148,12 +150,20 @@ def _register_template_helpers(app):
             "visa_level": visa_level,
             "PRIORITY_LABELS": PRIORITY_LABELS,
             "VISA_LEAD_DAYS": VISA_LEAD_DAYS,
+            "NOTE_KINDS": NOTE_KINDS,
+            "CHAT_TYPES": CHAT_TYPES,
+            "NOTE_KIND_ICONS": NOTE_KIND_ICONS,
+            "NOTE_IMPORTANCE": NOTE_IMPORTANCE,
             **_notification_context(),
         }
 
     @app.template_filter("d")
     def fmt_date(value):
         return value.strftime("%Y-%m-%d") if value else "-"
+
+    @app.template_filter("won")
+    def fmt_won(value):
+        return f"{int(value):,}원" if value else "-"
 
     @app.template_filter("dt")
     def fmt_dt(value):
@@ -194,14 +204,24 @@ def _nav_counts():
             "review": ChecklistTemplate.query.filter_by(needs_review=True).count() + Playbook.query.filter_by(needs_review=True).count(),
             "esrm": ESRMSyncLog.query.filter_by(status="failed", resolved=False).count(),
             "changes": sum(1 for c in recent_changes(current_user.id) if c["type"] == "law" or c["new"]),
+            "clients": _client_alert_count(),
         }
     except Exception:  # noqa: BLE001
         return {}
 
 
+def _client_alert_count():
+    from .models import Client
+
+    return sum(1 for c in Client.query.filter_by(is_active=True).all() if c.alert_level == "critical")
+
+
 def _ensure_columns():
     """기존 DB 에 새 컬럼이 없으면 추가 (간단 마이그레이션)."""
-    wanted = {"checklist_items": [("priority", "VARCHAR(10)")], "laws": [("keywords", "JSON")]}
+    wanted = {"checklist_items": [("priority", "VARCHAR(10)")], "laws": [("keywords", "JSON")],
+              "employees": [("client_id", "INTEGER REFERENCES clients(id)"), ("chat_type", "VARCHAR(20)"),
+                            ("chat_id", "VARCHAR(200)")],
+              "client_notes": [("cost", "INTEGER"), ("cost_paid", "BOOLEAN NOT NULL DEFAULT 0")]}
     with db.engine.begin() as conn:
         for table, cols in wanted.items():
             have = {r[1] for r in conn.execute(text(f"PRAGMA table_info({table})"))}

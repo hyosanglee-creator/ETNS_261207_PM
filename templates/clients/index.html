@@ -1,0 +1,61 @@
+{% extends 'base.html' %}
+{% from 'macros.html' import client_badge, contact_links with context %}
+{% block page_title %}고객사{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap gap-2 mb-3 align-items-center">
+  <a href="{{ url_for('clients.new') }}" class="btn btn-primary"><i class="bi bi-building-add"></i> 고객사 등록</a>
+  <input type="search" id="clientSearch" class="form-control form-control-sm toolbar-search" placeholder="고객사·직원 검색">
+  <a href="{{ url_for('clients.index', inactive=None if show_inactive else '1') }}" class="small ms-auto">{{ '활성 고객사만 보기' if show_inactive else '비활성 포함' }}</a>
+</div>
+<p class="small text-muted mb-3"><span class="client-alert ca-critical">필수</span><span class="client-alert ca-high">중요</span> 표시에 마우스를 올리면 고객사 요청사항·고려사항·계약서 중요 조항을 볼 수 있습니다. <span class="client-cost"><i class="bi bi-cash-coin"></i> 금액</span>은 요청·주택 인테리어 등 비용 합계입니다.</p>
+
+<div class="row g-3" id="clientGrid">
+  {% for c in clients %}{% set st = stats[c.id] %}
+  <div class="col-md-6 col-xl-4 client-col" data-search="{{ c.name }} {{ c.industry or '' }} {% for e in c.active_employees %}{{ e.name_ko }} {{ e.name_en }} {% endfor %}">
+    <div class="ccard {{ 'lvl-' ~ c.alert_level if c.alert_level }}">
+      <div class="d-flex align-items-center flex-wrap gap-1">
+        <a href="{{ url_for('clients.detail', client_id=c.id) }}" class="cc-title fw-bold text-reset"><i class="bi bi-building"></i> {{ c.name }}</a>
+        {{ client_badge(c) }}
+        {% if not c.is_active %}<span class="badge text-bg-secondary">비활성</span>{% endif %}
+      </div>
+      <div class="small text-muted">{{ c.industry or '업종 미입력' }}{% if c.contract_end %} · 계약 ~{{ c.contract_end|d }} ({{ dday(c.contract_end) }}){% endif %}{% if c.contact_name %} · 담당 {{ c.contact_name }}{% endif %}</div>
+      <div class="cc-stats">
+        <span><i class="bi bi-people"></i> 외국인 임직원 <b>{{ st.people }}</b>명</span>
+        {% if st.urgent %}<span class="text-danger"><i class="bi bi-lightning-charge-fill"></i> 긴급 {{ st.urgent }}</span>{% endif %}
+        {% if st.overdue %}<span class="text-danger">기한 지남 {{ st.overdue }}</span>{% endif %}
+        {% if st.visa %}<span class="text-warning-emphasis"><i class="bi bi-passport"></i> 비자 임박 {{ st.visa }}</span>{% endif %}
+        {% if c.open_notes %}<span><i class="bi bi-list-check"></i> 미처리 요청 {{ c.open_notes|length }}</span>{% endif %}
+      </div>
+      <ul class="cc-emps">
+        {% for e in c.active_employees %}
+        <li><a href="{{ url_for('admin.dashboard', view='people', emp=e.id, scope='all') }}" class="fw-semibold text-truncate" title="생애주기 보기">{{ e.name_ko }}</a>
+          <span class="text-muted small text-truncate">{{ e.nationality }} · {{ e.visa_type }}</span>
+          <span class="ms-auto">{{ contact_links(e) }}</span></li>
+        {% else %}<li class="text-muted">소속 직원이 없습니다.</li>{% endfor %}
+      </ul>
+      <a href="{{ url_for('clients.detail', client_id=c.id) }}" class="btn btn-sm btn-outline-secondary mt-auto">고객사 상세 · 요청사항 관리 <i class="bi bi-chevron-right"></i></a>
+    </div>
+  </div>
+  {% else %}
+  <div class="col-12"><div class="card card-body text-center text-muted py-5">등록된 고객사가 없습니다. 고객사를 등록한 뒤 직원을 연결해 주세요.</div></div>
+  {% endfor %}
+</div>
+
+{% if unassigned %}
+<div class="card mt-4">
+  <div class="card-header">고객사 미지정 직원 <span class="badge text-bg-warning">{{ unassigned|length }}</span></div>
+  <div class="card-body small">
+    {% for e in unassigned %}<a href="{{ url_for('admin.employee_edit', emp_id=e.id) }}" class="me-3">{{ e.name_ko }}</a>{% endfor %}
+    <div class="text-muted mt-2">이름을 누르면 직원 정보에서 고객사를 지정할 수 있습니다. 고객사 상세 화면에서 여러 명을 한 번에 연결할 수도 있습니다.</div>
+  </div>
+</div>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+<script>
+document.getElementById("clientSearch")?.addEventListener("input", (ev) => {
+  const q = ev.target.value.trim().toLowerCase();
+  document.querySelectorAll("#clientGrid .client-col").forEach((c) => c.classList.toggle("d-none", !!q && !c.dataset.search.toLowerCase().includes(q)));
+});
+</script>
+{% endblock %}

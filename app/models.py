@@ -107,6 +107,127 @@ class LifecycleStage(TimestampMixin, db.Model):
         return self.name_en if lang == "en" and self.name_en else self.name_ko
 
 
+# 직원 채팅(메신저): 코드 → (이름, 아이콘). 아이디 칸에는 전화번호·아이디·오픈채팅 주소를 넣는다.
+CHAT_TYPES = {
+    "whatsapp": ("WhatsApp", "bi-whatsapp"),
+    "zalo": ("Zalo", "bi-chat-dots-fill"),
+    "telegram": ("Telegram", "bi-telegram"),
+    "line": ("LINE", "bi-line"),
+    "viber": ("Viber", "bi-telephone-inbound"),
+    "kakao": ("카카오톡 오픈채팅", "bi-chat-fill"),
+}
+
+
+def intl_phone(phone):
+    """전화번호 → 국제번호 숫자 (010-1234-5678 → 821012345678, +84 90… → 8490…)"""
+    import re
+
+    if not phone:
+        return ""
+    digits = re.sub(r"\D", "", phone)
+    if phone.strip().startswith("+") or digits.startswith("82"):
+        return digits
+    if digits.startswith("0"):
+        return "82" + digits[1:]
+    return digits
+
+
+NOTE_KINDS = {"request": "고객사 요청", "consider": "고려사항", "housing": "주택·인테리어", "contract": "계약 조항"}
+NOTE_KIND_ICONS = {"request": "bi-megaphone", "consider": "bi-lightbulb", "housing": "bi-house-door", "contract": "bi-file-earmark-text"}
+NOTE_IMPORTANCE = {"critical": "필수", "high": "중요", "normal": "참고"}
+NOTE_IMPORTANCE_ORDER = {"critical": 0, "high": 1, "normal": 2}
+CLIENT_CONTRACT_ALERT_DAYS = 60
+
+
+class Client(TimestampMixin, db.Model):
+    """고객사: 외국인 임직원을 묶는 대분류"""
+    __tablename__ = "clients"
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(100), unique=True, nullable=False)
+    business_no = db.Column(db.String(20))
+    industry = db.Column(db.String(50))
+    contact_name = db.Column(db.String(50))
+    contact_phone = db.Column(db.String(30))
+    contact_email = db.Column(db.String(100))
+    address = db.Column(db.String(200))
+    contract_start = db.Column(db.Date)
+    contract_end = db.Column(db.Date)
+    contract_file = db.Column(db.String(300))
+    contract_file_name = db.Column(db.String(300))
+    memo = db.Column(db.Text)
+    is_active = db.Column(db.Boolean, default=True, nullable=False)
+
+    employees = db.relationship("Employee", back_populates="client", order_by="Employee.name_ko")
+    notes = db.relationship("ClientNote", back_populates="client", cascade="all, delete-orphan",
+                            order_by="ClientNote.id")
+
+    @property
+    def active_employees(self):
+        return [e for e in self.employees if e.is_active]
+
+    @property
+    def open_notes(self):
+        return sorted([n for n in self.notes if n.status != "done"],
+                      key=lambda n: (NOTE_IMPORTANCE_ORDER.get(n.importance, 2), n.due_date or date.max, n.id))
+
+    @property
+    def cost_total(self):
+        return sum(n.cost or 0 for n in self.notes)
+
+    @property
+    def cost_unpaid(self):
+        return sum(n.cost or 0 for n in self.notes if not n.cost_paid)
+
+    @property
+    def cost_by_kind(self):
+        out = {}
+        for n in self.notes:
+            if n.cost:
+                out[n.kind] = out.get(n.kind, 0) + n.cost
+        return out
+
+    @property
+    def contract_dday(self):
+        return (self.contract_end - date.today()).days if self.contract_end else None
+
+    @property
+    def alerts(self):
+        """고객사 이름 옆에 띄울 중요 표시: 미완료 필수·중요 항목 + 계약 만료 임박"""
+        out = [{"level": n.importance, "kind": NOTE_KINDS.get(n.kind, n.kind), "title": n.title,
+                "source": n.source, "due": n.due_date} for n in self.open_notes if n.importance in ("critical", "high")]
+        d = self.contract_dday
+        if d is not None and d <= CLIENT_CONTRACT_ALERT_DAYS:
+            out.insert(0, {"level": "critical" if d <= 30 else "high", "kind": "계약 기간",
+                           "title": "고객사 계약 만료 " + ("지남" if d < 0 else f"D-{d}"), "source": None,
+                           "due": self.contract_end})
+        return out
+
+    @property
+    def alert_level(self):
+        levels = {a["level"] for a in self.alerts}
+        return "critical" if "critical" in levels else ("high" if levels else None)
+
+
+class ClientNote(TimestampMixin, db.Model):
+    """고객사 요청사항 · 계약서에 등재된 중요 조항"""
+    __tablename__ = "client_notes"
+    id = db.Column(db.Integer, primary_key=True)
+    client_id = db.Column(db.Integer, db.ForeignKey("clients.id", ondelete="CASCADE"), nullable=False, index=True)
+    kind = db.Column(db.String(20), default="request", nullable=False)  # request / contract
+    importance = db.Column(db.String(10), default="high", nullable=False)  # critical / high / normal
+    title = db.Column(db.String(200), nullable=False)
+    content = db.Column(db.Text)
+    source = db.Column(db.String(100))  # 예: 계약서 제5조, 2026-11 정기 미팅
+    due_date = db.Column(db.Date)
+    status = db.Column(db.String(10), default="open", nullable=False)  # open / done
+    cost = db.Column(db.Integer)  # 예상·집행 비용(원). 주택 인테리어 등
+    cost_paid = db.Column(db.Boolean, default=False, nullable=False)  # 비용 집행(지급) 완료 여부
+    created_by = db.Column(db.Integer, db.ForeignKey("users.id"))
+
+    client = db.relationship("Client", back_populates="notes")
+    creator = db.relationship("User")
+
+
 class Employee(TimestampMixin, db.Model):
     __tablename__ = "employees"
     id = db.Column(db.Integer, primary_key=True)
@@ -130,8 +251,12 @@ class Employee(TimestampMixin, db.Model):
     current_stage_id = db.Column(db.Integer, db.ForeignKey("lifecycle_stages.id"))
     manager_id = db.Column(db.Integer, db.ForeignKey("users.id", use_alter=True, name="fk_employees_manager"))
     esrm_id = db.Column(db.String(50))
+    client_id = db.Column(db.Integer, db.ForeignKey("clients.id"), index=True)
+    chat_type = db.Column(db.String(20))  # CHAT_TYPES 키. 비우면 앱 안의 문의 화면으로 연결
+    chat_id = db.Column(db.String(200))  # 메신저 아이디·번호·오픈채팅 주소 (비우면 전화번호 사용)
     is_active = db.Column(db.Boolean, default=True, nullable=False)
 
+    client = db.relationship("Client", back_populates="employees")
     stage = db.relationship("LifecycleStage")
     manager = db.relationship("User", foreign_keys=[manager_id])
     user = db.relationship("User", foreign_keys="User.employee_id", back_populates="employee", uselist=False)
@@ -141,6 +266,43 @@ class Employee(TimestampMixin, db.Model):
     @property
     def visa_dday(self):
         return (self.visa_expiry - date.today()).days if self.visa_expiry else None
+
+    @property
+    def tel_link(self):
+        return "tel:" + "".join(ch for ch in self.phone if ch.isdigit() or ch == "+") if self.phone else None
+
+    @property
+    def chat_link(self):
+        """메신저 채팅으로 바로 가는 주소. 메신저가 없으면 None (앱 문의 화면 사용)"""
+        from urllib.parse import quote
+
+        kind, ident = self.chat_type, (self.chat_id or "").strip()
+        if kind not in CHAT_TYPES:
+            return None
+        if ident.startswith(("http://", "https://")):
+            return ident
+        num = intl_phone(ident or self.phone)
+        if kind == "whatsapp":
+            return f"https://wa.me/{num}" if num else None
+        if kind == "zalo":
+            return f"https://zalo.me/{num}" if num else None
+        if kind == "viber":
+            return f"viber://chat?number=%2B{num}" if num else None
+        if kind == "telegram":
+            if ident:
+                return f"https://t.me/{quote(ident.lstrip('@'))}"
+            return f"https://t.me/+{num}" if num else None
+        if kind == "line":
+            return f"https://line.me/ti/p/~{quote(ident)}" if ident else None
+        return None  # 카카오톡은 오픈채팅 주소(https://open.kakao.com/...)를 넣어야 연결된다
+
+    @property
+    def chat_label(self):
+        return CHAT_TYPES[self.chat_type][0] if self.chat_type in CHAT_TYPES else "앱 문의"
+
+    @property
+    def chat_icon(self):
+        return CHAT_TYPES[self.chat_type][1] if self.chat_type in CHAT_TYPES else "bi-chat-dots"
 
     def base_date(self, kind):
         if kind == "stage_start":

@@ -98,3 +98,36 @@
             'law_amended': ('bi-bank', 'ni-law', '법령 개정'), 'law_new': ('bi-bank', 'ni-law', '새 법령')} %}
 {% set v = m.get(kind, ('bi-bell', '', '')) %}<span class="notif-icon {{ v[1] }}" title="{{ v[2] }}"><i class="bi {{ v[0] }}"></i></span>
 {%- endmacro %}
+
+{# 고객사 이름 옆 '중요' 표시: 마우스를 올리면 필수·중요 항목 목록 #}
+{% macro client_badge(c) -%}
+{% if c %}{% set al = c.alerts %}
+{% if al %}
+<span class="client-alert ca-{{ c.alert_level }}" tabindex="0">
+  <i class="bi bi-exclamation-triangle-fill"></i> {{ '필수' if c.alert_level == 'critical' else '중요' }} {{ al|length }}
+  <span class="ca-pop">
+    <b class="d-block mb-1">{{ c.name }} · 꼭 확인할 내용</b>
+    {% for a in al %}<span class="ca-row"><span class="badge imp-{{ a.level }}">{{ NOTE_IMPORTANCE.get(a.level, '중요') }}</span>
+      <span><small class="text-muted">{{ a.kind }}</small> {{ a.title }}{% if a.source %} <small class="text-muted">({{ a.source }})</small>{% endif %}{% if a.due %} <small class="text-danger">· {{ dday(a.due) }}</small>{% endif %}</span></span>{% endfor %}
+  </span>
+</span>
+{% endif %}
+{% if c.cost_total %}<span class="client-cost" title="요청·고려사항·주택 인테리어 비용 합계 (미집행 {{ c.cost_unpaid|won }})"><i class="bi bi-cash-coin"></i> {{ c.cost_total|won }}</span>{% endif %}
+{% endif %}
+{%- endmacro %}
+
+{# 고객사 이름(링크) + 중요 표시 #}
+{% macro client_tag(c) -%}
+{% if c %}<a href="{{ url_for('clients.detail', client_id=c.id) }}" class="client-tag"><i class="bi bi-building"></i> {{ c.name }}</a>{{ client_badge(c) }}
+{% else %}<span class="client-tag none"><i class="bi bi-building"></i> 고객사 미지정</span>{% endif %}
+{%- endmacro %}
+
+{# 직원 전화번호 + 채팅 이동 링크 #}
+{% macro contact_links(e, show_phone=True) -%}
+<span class="contact-links">
+  {% if show_phone %}{% if e.phone %}<a href="{{ e.tel_link }}" class="ct-phone" title="전화 걸기"><i class="bi bi-telephone"></i> {{ e.phone }}</a>{% else %}<span class="ct-phone text-muted"><i class="bi bi-telephone"></i> 번호 없음</span>{% endif %}{% endif %}
+  {% set link = e.chat_link %}
+  {% if link %}<a href="{{ link }}" target="_blank" rel="noopener" class="ct-chat" title="{{ e.chat_label }} 채팅 열기"><i class="bi {{ e.chat_icon }}"></i> {{ e.chat_label }}</a>
+  {% else %}<a href="{{ url_for('admin.inquiries', emp=e.id) }}" class="ct-chat ct-app" title="앱 문의(채팅) 열기 · 직원 정보에서 메신저를 등록하면 메신저로 연결됩니다"><i class="bi bi-chat-dots"></i> 채팅</a>{% endif %}
+</span>
+{%- endmacro %}

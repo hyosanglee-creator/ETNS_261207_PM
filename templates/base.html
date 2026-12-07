@@ -27,6 +27,7 @@
       {% if current_user.role == 'admin' %}
         {% set menus = [
           ('업무', None, None, None, None),
+          ('clients.index', 'bi-building', '고객사', ['clients.'], nav_counts.get('clients')),
           ('admin.dashboard', 'bi-check2-square', '대시보드·생애주기', ['admin.dashboard', 'admin.overview', 'lifecycle.'], nav_counts.get('urgent')),
           ('laws.situations', 'bi-life-preserver', '상황 대응', ['laws.situation'], nav_counts.get('situations')),
           ('gantt.index', 'bi-bar-chart-steps', '간트차트', ['gantt.'], None),

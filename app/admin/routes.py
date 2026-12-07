@@ -11,7 +11,7 @@ from sqlalchemy import func, or_
 from ..extensions import db
 from ..listeners import log_activity
 from ..models import (
-    PRIORITY_ORDER, VISA_LEAD_DAYS, VISA_TYPES, ActivityLog, ChecklistItem, ChecklistTemplate, Document, Employee, Inquiry, Law, LifecycleStage,
+    CHAT_TYPES, PRIORITY_ORDER, VISA_LEAD_DAYS, VISA_TYPES, ActivityLog, Client, ChecklistItem, ChecklistTemplate, Document, Employee, Inquiry, Law, LifecycleStage,
     Playbook, Situation, Task, User,
 )
 from ..services import (
@@ -22,11 +22,11 @@ from ..utils import admin_required, parse_date
 bp = Blueprint("admin", __name__, url_prefix="/admin")
 
 EMP_FIELDS = ["emp_no", "name_ko", "name_en", "nationality", "department", "position", "hire_date", "entry_date",
-              "visa_type", "visa_expiry", "contract_end", "resignation_date", "address", "phone", "email", "language"]
+              "visa_type", "visa_expiry", "contract_end", "resignation_date", "address", "phone", "email", "language", "chat_type", "chat_id"]
 DATE_FIELDS = {"hire_date", "entry_date", "visa_expiry", "contract_end", "resignation_date"}
 REQUIRED = {"name_ko": "이름", "nationality": "국적", "visa_type": "비자", "hire_date": "입사일", "visa_expiry": "비자 만료일"}
 CSV_HEADERS = ["사번", "이름(한글)", "이름(영문)", "국적", "부서", "직급", "입사일", "입국일", "비자", "비자만료일",
-               "계약만료일", "퇴사일", "체류지", "전화", "이메일", "언어", "단계코드", "담당자ID"]
+               "계약만료일", "퇴사일", "체류지", "전화", "이메일", "언어", "단계코드", "담당자ID", "고객사"]
 
 
 def managers():
@@ -57,7 +57,7 @@ def _sort_items(items):
                                         i.due_date or date.max))
 
 
-def journey_context(emp, stage_id=None):
+def journey_context(emp, stage_id=None, changes=None):
     stages = LifecycleStage.query.filter_by(is_active=True).order_by(LifecycleStage.order_no).all()
     view_stage = next((s for s in stages if s.id == stage_id), None) or emp.stage or (stages[0] if stages else None)
     stage_stats = {s.id: stage_progress(emp, s.id) for s in stages}
@@ -71,7 +71,8 @@ def journey_context(emp, stage_id=None):
     tasks.sort(key=lambda t: (t.start_date, t.id))
     from ..services import match_changes, recent_changes
 
-    changes = recent_changes(current_user.id if current_user.is_authenticated else None)
+    if changes is None:
+        changes = recent_changes(current_user.id if current_user.is_authenticated else None)
     item_changes = {i.id: match_changes(i, changes) for i in all_items}
     used = {m["key"] for ms in item_changes.values() for m in ms}
     changes_map = {c["key"]: c for c in changes if c["key"] in used}
@@ -101,14 +102,17 @@ def dashboard():
     q = Employee.query.filter_by(is_active=True)
     if scope == "mine":
         q = q.filter_by(manager_id=current_user.id)
+    client_f = request.args.get("client", "")
+    if client_f == "none":
+        q = q.filter(Employee.client_id.is_(None))
+    elif client_f.isdigit():
+        q = q.filter(Employee.client_id == int(client_f))
     emps = q.order_by(Employee.name_ko).all()
     stages = LifecycleStage.query.filter_by(is_active=True).order_by(LifecycleStage.order_no).all()
     summaries = {e.id: _emp_summary(e) for e in emps}
-    groups = []
-    for s in stages:
-        members = sorted([e for e in emps if e.current_stage_id == s.id],
-                         key=lambda e: (-summaries[e.id]["urgent"], -summaries[e.id]["overdue"], e.name_ko))
-        groups.append((s, members))
+    # 고객사(대분류) -> 소속 직원
+    groups = [(c, sorted(members, key=lambda e: (-summaries[e.id]["urgent"], -summaries[e.id]["overdue"], e.name_ko)))
+              for c, members in client_groups(emps)]
     selected = request.args.get("emp", type=int)
     if selected not in summaries:
         ranked = sorted(emps, key=lambda e: (-summaries[e.id]["urgent"], -summaries[e.id]["overdue"], e.name_ko))
@@ -128,10 +132,39 @@ def dashboard():
     all_open = [i for e in emps for i in _open_items(e)]
     kpi["week"] = sum(1 for i in all_open if i.days_left is not None and 0 <= i.days_left <= 7)
     kpi["visa_tasks"] = sum(1 for i in all_open if i.is_visa_related)
-    ctx = journey_context(db.session.get(Employee, selected), request.args.get("stage", type=int))         if (selected and view == "people") else {}
+    journeys = {}
+    if view == "people":
+        # 고객사(대분류) 안에 소속 직원 대시보드를 모두 펼쳐 보여 준다
+        from ..services import recent_changes
+
+        changes = recent_changes(current_user.id)
+        stage_q = request.args.get("stage", type=int)
+        for _, members in groups:
+            for e in members:
+                journeys[e.id] = journey_context(e, stage_q if e.id == request.args.get("emp", type=int) else None,
+                                                 changes)
+    ctx = {}
+    board_groups = None
+    if board is not None:
+        order = {r["emp"].id: n for n, r in enumerate(board)}
+        by_id = {r["emp"].id: r for r in board}
+        board_groups = [(c, sorted((by_id[e.id] for e in members), key=lambda r: order[r["emp"].id]))
+                        for c, members in client_groups([r["emp"] for r in board])]
     return render_template("admin/dashboard.html", groups=[g for g in groups if g[1]], summaries=summaries,
                            selected=selected, scope=scope, mine_count=mine_count, kpi=kpi, j=ctx, view=view,
-                           flt=flt, inbox=inbox, board=board, pkpi=pkpi, stages=stages)
+                           flt=flt, inbox=inbox, board=board, board_groups=board_groups, pkpi=pkpi, stages=stages,
+                           journeys=journeys,
+                           clients=Client.query.filter_by(is_active=True).order_by(Client.name).all(), client_f=client_f)
+
+
+def client_groups(emps):
+    """직원 목록을 고객사별로 묶는다: 필수·중요 표시가 있는 고객사 먼저, 미지정은 맨 뒤"""
+    buckets = {}
+    for e in emps:
+        buckets.setdefault(e.client_id, (e.client, []))[1].append(e)
+    rank = {"critical": 0, "high": 1}
+    return sorted(buckets.values(), key=lambda g: (g[0] is None, rank.get(g[0].alert_level, 2) if g[0] else 3,
+                                                   g[0].name if g[0] else ""))
 
 
 def _people_board(emps, stages, summaries, flt=""):
@@ -269,6 +302,10 @@ def _filtered_employees():
     if a.get("q"):
         like = f"%{a['q']}%"
         q = q.filter(or_(Employee.name_ko.like(like), Employee.name_en.like(like), Employee.emp_no.like(like)))
+    if a.get("client") == "none":
+        q = q.filter(Employee.client_id.is_(None))
+    elif a.get("client", "").isdigit():
+        q = q.filter(Employee.client_id == int(a["client"]))
     for field in ("nationality", "visa_type", "department"):
         if a.get(field):
             q = q.filter(getattr(Employee, field) == a[field])
@@ -276,11 +313,15 @@ def _filtered_employees():
         q = q.filter(Employee.current_stage_id == int(a["stage"]))
     if a.get("manager"):
         q = q.filter(Employee.manager_id == int(a["manager"]))
-    sort = a.get("sort", "emp_no")
+    sort = a.get("sort", "client")
     direction = a.get("dir", "asc")
     col = {"emp_no": Employee.emp_no, "name": Employee.name_ko, "hire": Employee.hire_date,
            "visa": Employee.visa_expiry, "nationality": Employee.nationality, "dept": Employee.department,
-           "stage": Employee.current_stage_id}.get(sort, Employee.emp_no)
+           "stage": Employee.current_stage_id}.get(sort)
+    if sort == "client" or col is None:
+        q = q.outerjoin(Client, Employee.client_id == Client.id)
+        name = Client.name.desc() if direction == "desc" else Client.name.asc()
+        return q.order_by(Client.id.is_(None), name, Employee.name_ko)
     return q.order_by(col.desc() if direction == "desc" else col.asc())
 
 
@@ -295,6 +336,7 @@ def employees():
         "visas": sorted({r[0] for r in db.session.query(Employee.visa_type).distinct()} | set(VISA_TYPES)),
         "stages": LifecycleStage.query.order_by(LifecycleStage.order_no).all(),
         "managers": managers(),
+        "clients": Client.query.order_by(Client.name).all(),
     }
     progress = {e.id: stage_progress(e)[0] for e in pagination.items}
     return render_template("admin/employees.html", pagination=pagination, opts=opts, progress=progress)
@@ -323,6 +365,9 @@ def _read_form(form, emp=None):
     stage_id = form.get("current_stage_id", type=int)
     if stage_id:
         data["current_stage_id"] = stage_id
+    data["client_id"] = form.get("client_id", type=int) or None
+    if data.get("chat_type") not in CHAT_TYPES:
+        data["chat_type"] = None
     return data, errors
 
 
@@ -339,13 +384,17 @@ def employee_new():
             for e in errors:
                 flash(e, "danger")
             return render_template("admin/employee_form.html", emp=None, form=request.form, stages=_stages(),
-                                   managers=managers(), visas=VISA_TYPES)
+                                   managers=managers(), visas=VISA_TYPES, clients=_clients())
         emp = create_employee(data)
         db.session.commit()
         flash(f"{emp.name_ko} 직원을 등록했습니다. 로그인 ID: {emp.emp_no.lower()} / 초기 비밀번호: 1234", "success")
         return redirect(url_for("admin.employee_detail", emp_id=emp.id))
-    return render_template("admin/employee_form.html", emp=None, form={"emp_no": next_emp_no()}, stages=_stages(),
-                           managers=managers(), visas=VISA_TYPES)
+    return render_template("admin/employee_form.html", emp=None, form={"emp_no": next_emp_no(), "client_id": request.args.get("client_id", "")}, stages=_stages(),
+                           managers=managers(), visas=VISA_TYPES, clients=_clients())
+
+
+def _clients():
+    return Client.query.filter_by(is_active=True).order_by(Client.name).all()
 
 
 def _stages():
@@ -362,7 +411,7 @@ def employee_edit(emp_id):
             for e in errors:
                 flash(e, "danger")
             return render_template("admin/employee_form.html", emp=emp, form=request.form, stages=_stages(),
-                                   managers=managers(), visas=VISA_TYPES)
+                                   managers=managers(), visas=VISA_TYPES, clients=_clients())
         new_stage = data.pop("current_stage_id", None)
         data["emp_no"] = data["emp_no"] or emp.emp_no
         for k, v in data.items():
@@ -375,9 +424,9 @@ def employee_edit(emp_id):
         flash("직원 정보를 수정했습니다.", "success")
         return redirect(url_for("admin.employee_detail", emp_id=emp.id))
     form = {f: getattr(emp, f) for f in EMP_FIELDS}
-    form.update(manager_id=emp.manager_id, current_stage_id=emp.current_stage_id)
+    form.update(manager_id=emp.manager_id, current_stage_id=emp.current_stage_id, client_id=emp.client_id)
     return render_template("admin/employee_form.html", emp=emp, form=form, stages=_stages(), managers=managers(),
-                           visas=VISA_TYPES)
+                           visas=VISA_TYPES, clients=_clients())
 
 
 @bp.route("/employees/<int:emp_id>/deactivate", methods=["POST"])
@@ -464,7 +513,7 @@ def employees_export():
         rows.append([e.emp_no, e.name_ko, e.name_en, e.nationality, e.department, e.position, e.hire_date,
                      e.entry_date or "", e.visa_type, e.visa_expiry, e.contract_end or "", e.resignation_date or "",
                      e.address or "", e.phone or "", e.email or "", e.language or "",
-                     e.stage.code if e.stage else "", e.manager_id or ""])
+                     e.stage.code if e.stage else "", e.manager_id or "", e.client.name if e.client else ""])
     return _csv_response(rows, f"employees_{date.today():%Y%m%d}.csv")
 
 
@@ -473,7 +522,7 @@ def employees_export():
 def employees_import_template():
     return _csv_response([CSV_HEADERS, ["", "홍길동", "Hong Gil-dong", "베트남", "생산1팀", "사원", "2026-12-01", "2026-11-28",
                                         "E-9", "2029-11-27", "2029-11-27", "", "경기도 안산시", "010-0000-0000",
-                                        "hong@example.com", "vi", "RECRUIT", ""]], "employee_import_template.csv")
+                                        "hong@example.com", "vi", "RECRUIT", "", ""]], "employee_import_template.csv")
 
 
 def _decode(raw: bytes) -> str:
@@ -523,7 +572,8 @@ def _parse_import(text):
     stages = {s.code: s.id for s in LifecycleStage.query.all()}
     keys = ["emp_no", "name_ko", "name_en", "nationality", "department", "position", "hire_date", "entry_date",
             "visa_type", "visa_expiry", "contract_end", "resignation_date", "address", "phone", "email", "language",
-            "stage", "manager_id"]
+            "stage", "manager_id", "client"]
+    clients = {c.name: c.id for c in Client.query.all()}
     rows, seen = [], set()
     for n, raw in enumerate(reader, start=2):
         if not any(c.strip() for c in raw):
@@ -552,6 +602,10 @@ def _parse_import(text):
         except ValueError:
             errs.append("담당자ID 오류")
             rec["manager_id"] = current_user.id
+        cname = rec.pop("client", "")
+        rec["client_id"] = clients.get(cname) if cname else None
+        if cname and not rec["client_id"]:
+            errs.append(f"고객사 '{cname}' 없음")
         rows.append({"line": n, "data": rec, "errors": errs})
     return rows
 
@@ -650,11 +704,16 @@ def logs_export():
 @bp.route("/inquiries")
 @admin_required
 def inquiries():
-    status = request.args.get("status", "open")
+    emp_id = request.args.get("emp", type=int)
+    emp = db.session.get(Employee, emp_id) if emp_id else None
+    status = request.args.get("status", "all" if emp else "open")
     q = Inquiry.query
     if status in ("open", "answered"):
         q = q.filter_by(status=status)
-    return render_template("admin/inquiries.html", items=q.order_by(Inquiry.created_at.desc()).all(), status=status)
+    if emp:
+        q = q.filter_by(employee_id=emp.id)
+    return render_template("admin/inquiries.html", items=q.order_by(Inquiry.created_at.desc()).all(), status=status,
+                           emp=emp)
 
 
 @bp.route("/inquiries/<int:inq_id>/answer", methods=["POST"])

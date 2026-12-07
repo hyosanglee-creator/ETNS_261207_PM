@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% from 'macros.html' import priority_badge, dday_badge with context %}
+{% from 'macros.html' import priority_badge, dday_badge, client_badge, client_tag, contact_links with context %}
 {% block page_title %}{{ _('대시보드·생애주기') }}{% endblock %}
 {% block content %}
 {% include 'lifecycle/_nav.html' %}
@@ -8,7 +8,7 @@
 {% if view in ('tasks', 'board') %}
 {% set unit = '명' if view == 'board' else '건' %}
 {% macro kcard(f, cls, icon, label, num, hint='', extra='') %}
-  <a href="{{ url_for('admin.dashboard', scope=scope, view=view, f=f or None) }}" class="kpi-card {{ cls }} {{ 'on' if (flt or '') == f }}">
+  <a href="{{ url_for('admin.dashboard', scope=scope, view=view, f=f or None, client=client_f or None) }}" class="kpi-card {{ cls }} {{ 'on' if (flt or '') == f }}">
     <span class="kpi-ic"><i class="bi {{ icon }}"></i></span>
     <span class="kpi-txt"><span class="kpi-label">{{ label }}{% if hint %} <span class="kpi-hint">{{ hint }}</span>{% endif %}</span><span class="kpi-num">{{ num }}<small>{{ unit }}</small>{% if extra %} <em>{{ extra }}</em>{% endif %}</span></span>
   </a>
@@ -32,9 +32,15 @@
 
 <div class="toolbar">
   <div class="seg">
-    <a href="{{ url_for('admin.dashboard', scope='mine', view=view, f=flt or None) }}" class="{{ 'on' if scope == 'mine' }}">내 담당 <b>{{ mine_count }}</b></a>
-    <a href="{{ url_for('admin.dashboard', scope='all', view=view, f=flt or None) }}" class="{{ 'on' if scope == 'all' }}">전체</a>
+    <a href="{{ url_for('admin.dashboard', scope='mine', view=view, f=flt or None, client=client_f or None) }}" class="{{ 'on' if scope == 'mine' }}">내 담당 <b>{{ mine_count }}</b></a>
+    <a href="{{ url_for('admin.dashboard', scope='all', view=view, f=flt or None, client=client_f or None) }}" class="{{ 'on' if scope == 'all' }}">전체</a>
   </div>
+  <form method="get" class="d-flex">
+    <input type="hidden" name="scope" value="{{ scope }}"><input type="hidden" name="view" value="{{ view }}">{% if flt %}<input type="hidden" name="f" value="{{ flt }}">{% endif %}
+    <select name="client" class="form-select form-select-sm" onchange="this.form.submit()" title="고객사별로 보기">
+      <option value="">모든 고객사</option>{% for c in clients %}<option value="{{ c.id }}" {{ 'selected' if client_f == c.id|string }}>{{ c.name }}{{ ' ⚠' if c.alert_level }}</option>{% endfor %}<option value="none" {{ 'selected' if client_f == 'none' }}>(고객사 미지정)</option>
+    </select>
+  </form>
   {% if view == 'board' %}
   <input type="search" id="boardSearch" class="form-control form-control-sm toolbar-search" placeholder="직원 검색 (이름·국적·비자)">
   {% if flt %}<span class="small text-muted">필터 적용 중 · <a href="{{ url_for('admin.dashboard', scope=scope) }}">해제</a></span>{% endif %}
@@ -49,12 +55,15 @@
 {% if view == 'board' %}
 {# ================= 직원별 대시보드: 한 사람 = 가로 카드 (이름 + 생애주기) ================= #}
 <div class="pboard" id="pboard">
-  {% for r in board %}{% set e = r.emp %}{% set sm = r.sm %}
-  <div class="pcard {{ 'is-urgent' if sm.urgent or sm.overdue }}" data-search="{{ e.name_ko }} {{ e.name_en }} {{ e.nationality }} {{ e.visa_type }} {{ e.emp_no }}">
+  {% for c, rows in board_groups %}
+  <div class="client-group-head" data-group>{{ client_tag(c) }}<span class="cg-count">외국인 임직원 {{ rows|length }}명</span></div>
+  {% for r in rows %}{% set e = r.emp %}{% set sm = r.sm %}
+  <div class="pcard {{ 'is-urgent' if sm.urgent or sm.overdue }}" data-search="{{ e.name_ko }} {{ e.name_en }} {{ e.nationality }} {{ e.visa_type }} {{ e.emp_no }} {{ c.name if c else '' }}">
     <div class="pc-head">
       <a href="{{ url_for('admin.dashboard', scope=scope, view='people', emp=e.id) }}" class="pc-name" title="생애주기 상세 보기">
         <b>{{ e.name_ko }}</b><span>{{ e.name_en }}</span>
       </a>
+      <span class="pc-contact">{{ contact_links(e) }}</span>
       <span class="pc-meta">{{ e.nationality }} · {{ e.department or '-' }} · {{ e.visa_type }} 만료
         <b class="{{ 'text-danger' if r.visa_soon }}">{{ e.visa_expiry|d }} ({{ dday(e.visa_expiry) }})</b></span>
       <span class="pc-flags">
@@ -78,6 +87,7 @@
       {% endfor %}
     </div>
   </div>
+  {% endfor %}
   {% else %}
   <div class="card card-body text-center text-muted py-5">{{ '조건에 맞는 직원이 없습니다.' if flt else ('담당 직원이 없습니다. 전체 보기로 전환해 보세요.' if scope == 'mine' else '등록된 직원이 없습니다.') }}</div>
   {% endfor %}
@@ -101,7 +111,7 @@
         <div class="irow-sub">{{ i.due_date|d }}{% if i.visa_deadline %} · <span class="text-danger-emphasis">비자 처리 기준 {{ i.visa_deadline|d }}</span>{% endif %}{% if i.required_docs %} · 서류 {{ i.required_docs|join(', ') }}{% endif %}</div>
       </div>
       <a class="irow-person" href="{{ url_for('admin.dashboard', scope=scope, view='people', emp=i.employee_id) }}" title="이 직원의 생애주기 보기">
-        <b>{{ i.employee.name_ko }}</b><span>{{ i.employee.stage.name_ko if i.employee.stage else '' }}{% if i.situation_id %} · 상황 대응{% endif %}</span></a>
+        <b>{{ i.employee.name_ko }}</b><span>{% if i.employee.client %}<i class="bi bi-building"></i> {{ i.employee.client.name }} · {% endif %}{{ i.employee.stage.name_ko if i.employee.stage else '' }}{% if i.situation_id %} · 상황 대응{% endif %}</span></a>
       <div class="irow-actions">
         {% if chs %}<button type="button" class="change-pill" data-changes='{{ chs|tojson }}' data-title="{{ i.title }}"><i class="bi bi-bell-fill"></i> {{ chs|length }}</button>{% endif %}
         <a href="{{ url_for('lifecycle.checklist', emp_id=i.employee_id) }}#edit{{ i.id }}" class="btn btn-sm btn-icon" title="메모·첨부·기한 변경"><i class="bi bi-pencil"></i></a>
@@ -113,35 +123,28 @@
 </div>
 
 {% else %}
-{# ================= 직원별 생애주기 ================= #}
-<div class="row g-3">
-  <div class="col-lg-4 col-xl-3">
-    <div class="card people-panel">
-      <div class="people-list" id="peopleList">
-      {% for st, members in groups %}
-        <div class="people-group-head" style="--stage-color: {{ st.color }}">{{ st.order_no }}. {{ st.label(lang) }} <span class="ms-auto">{{ members|length }}</span></div>
-        {% for e in members %}{% set sm = summaries[e.id] %}
-        <a href="{{ url_for('admin.dashboard', scope=scope, view='people', emp=e.id) }}" class="person {{ 'active' if e.id == selected }}" data-emp="{{ e.id }}"
-           data-search="{{ e.name_ko }} {{ e.name_en }} {{ e.nationality }} {{ e.visa_type }} {{ e.emp_no }}">
-          <span class="flex-grow-1 min-w-0">
-            <span class="d-flex align-items-center gap-1"><b class="text-truncate">{{ e.name_ko }}</b>
-              {% if sm.urgent %}<span class="badge pr-urgent ms-auto"><i class="bi bi-lightning-charge-fill"></i>{{ sm.urgent }}</span>
-              {% elif sm.open %}<span class="small text-muted ms-auto">{{ sm.open }}건</span>{% endif %}</span>
-            <span class="small-muted d-block text-truncate">{{ e.nationality }} · {{ e.visa_type }} · 비자 <span class="{{ 'text-danger fw-bold' if e.visa_dday is not none and e.visa_dday <= VISA_LEAD_DAYS }}">{{ dday(e.visa_expiry) }}</span></span>
-          </span>
-        </a>
-        {% endfor %}
-      {% endfor %}
-      </div>
+{# ================= 직원별 생애주기: 고객사(대분류) 안에 직원 대시보드를 모두 펼침 ================= #}
+{% if groups %}
+<div class="client-jump">
+  {% for c, members in groups %}
+  <a href="#client-{{ c.id if c else 'none' }}" class="cj-chip"><i class="bi bi-building"></i> {{ c.name if c else '고객사 미지정' }} <b>{{ members|length }}</b>{% if c and c.alert_level %} <i class="bi bi-exclamation-triangle-fill text-{{ 'danger' if c.alert_level == 'critical' else 'warning' }}"></i>{% endif %}</a>
+  {% endfor %}
+</div>
+{% endif %}
+<div id="journeys">
+  {% for c, members in groups %}
+  <section class="client-section" id="client-{{ c.id if c else 'none' }}">
+    <div class="client-group-head" data-group>{{ client_tag(c) }}<span class="cg-count">외국인 임직원 {{ members|length }}명</span></div>
+    {% for e in members %}
+    <div class="journey-box {{ 'is-target' if e.id == selected and request.args.get('emp') }}" id="emp-{{ e.id }}" data-emp="{{ e.id }}"
+         data-search="{{ e.name_ko }} {{ e.name_en }} {{ e.nationality }} {{ e.visa_type }} {{ e.emp_no }} {{ c.name if c else '' }}">
+      {% with j = journeys[e.id] %}{% include 'admin/_journey.html' %}{% endwith %}
     </div>
-  </div>
-  <div class="col-lg-8 col-xl-9">
-    <div id="journey">
-      {% if j %}{% include 'admin/_journey.html' %}{% else %}
-      <div class="card card-body text-center text-muted py-5">{{ '담당 직원이 없습니다. 전체 보기로 전환해 보세요.' if scope == 'mine' else '등록된 직원이 없습니다.' }}</div>
-      {% endif %}
-    </div>
-  </div>
+    {% endfor %}
+  </section>
+  {% else %}
+  <div class="card card-body text-center text-muted py-5">{{ '담당 직원이 없습니다. 전체 보기로 전환해 보세요.' if scope == 'mine' else '조건에 맞는 직원이 없습니다.' }}</div>
+  {% endfor %}
 </div>
 {% endif %}
 {% endblock %}
@@ -153,7 +156,21 @@
 document.getElementById("boardSearch")?.addEventListener("input", (ev) => {
   const q = ev.target.value.trim().toLowerCase();
   document.querySelectorAll("#pboard .pcard").forEach((c) => c.classList.toggle("d-none", !!q && !c.dataset.search.toLowerCase().includes(q)));
+  hideEmptyGroups("#pboard", ".pcard");
 });
+function hideEmptyGroups(root, itemSel) {
+  document.querySelectorAll(root + " [data-group]").forEach((h) => {
+    let n = h.nextElementSibling, any = false;
+    while (n && !n.hasAttribute("data-group")) { if (n.matches(itemSel) && !n.classList.contains("d-none")) any = true; n = n.nextElementSibling; }
+    h.classList.toggle("d-none", !any);
+  });
+}
+document.getElementById("peopleSearch")?.addEventListener("input", (ev) => {
+  const q = ev.target.value.trim().toLowerCase();
+  document.querySelectorAll("#journeys .journey-box").forEach((b) => b.classList.toggle("d-none", !!q && !b.dataset.search.toLowerCase().includes(q)));
+  document.querySelectorAll("#journeys .client-section").forEach((sec) => sec.classList.toggle("d-none", !sec.querySelector(".journey-box:not(.d-none)")));
+});
+document.querySelector("#journeys .journey-box.is-target")?.scrollIntoView({ block: "start" });
 initJourney({
   panelUrl: (id, stage) => `{{ url_for('admin.dashboard') }}/employee/${id}` + (stage ? `?stage=${stage}` : ""),
   statusUrl: (itemId) => "{{ url_for('lifecycle.api_item_status', item_id=0) }}".replace("/0/", `/${itemId}/`),

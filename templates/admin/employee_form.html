@@ -8,6 +8,10 @@
     {% if not emp %}<div class="alert alert-info small py-2"><i class="bi bi-info-circle"></i> 등록하면 로그인 계정(사번 소문자 / 초기 비밀번호 1234)과 선택한 단계의 체크리스트·간트 업무가 자동으로 만들어집니다.</div>{% endif %}
     <h6 class="text-primary">기본 정보</h6>
     <div class="row g-3 mb-4">
+      <div class="col-md-4"><label class="form-label">고객사</label>
+        <select name="client_id" class="form-select"><option value="">(미지정)</option>{% for c in clients %}<option value="{{ c.id }}" {{ 'selected' if val('client_id')|trim == c.id|string }}>{{ c.name }}</option>{% endfor %}</select>
+        <div class="form-text">이 직원을 관리하는 고객사(대분류)입니다. <a href="{{ url_for('clients.new') }}" target="_blank">새 고객사 등록</a></div></div>
+      <div class="w-100 m-0"></div>
       <div class="col-md-2"><label class="form-label">사번</label><input name="emp_no" value="{{ val('emp_no') }}" class="form-control" placeholder="자동"></div>
       <div class="col-md-3"><label class="form-label">이름(한글) *</label><input name="name_ko" value="{{ val('name_ko') }}" class="form-control" required></div>
       <div class="col-md-3"><label class="form-label">이름(영문)</label><input name="name_en" value="{{ val('name_en') }}" class="form-control"></div>
@@ -38,6 +42,10 @@
       <div class="col-md-6"><label class="form-label">체류지</label><input name="address" value="{{ val('address') }}" class="form-control"></div>
       <div class="col-md-3"><label class="form-label">전화</label><input name="phone" value="{{ val('phone') }}" class="form-control"></div>
       <div class="col-md-3"><label class="form-label">이메일</label><input type="email" name="email" value="{{ val('email') }}" class="form-control"></div>
+      <div class="col-md-3"><label class="form-label">채팅 메신저</label>
+        <select name="chat_type" class="form-select"><option value="">앱 문의 (메신저 없음)</option>{% for code, (name, icon) in CHAT_TYPES.items() %}<option value="{{ code }}" {{ 'selected' if val('chat_type')|trim == code }}>{{ name }}</option>{% endfor %}</select></div>
+      <div class="col-md-9"><label class="form-label">메신저 아이디·번호·채팅 주소</label><input name="chat_id" value="{{ val('chat_id') }}" class="form-control" placeholder="비우면 위 전화번호로 연결 (WhatsApp·Zalo·Viber·Telegram). LINE은 아이디, 카카오톡은 오픈채팅 주소">
+        <div class="form-text">목록의 <i class="bi bi-chat-dots"></i> 채팅 버튼을 누르면 이 메신저 대화창으로 바로 이동합니다.</div></div>
     </div>
   </div>
   <div class="card-footer bg-white d-flex gap-2">

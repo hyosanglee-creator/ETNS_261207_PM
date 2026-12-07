@@ -1,0 +1,168 @@
+{% extends 'base.html' %}
+{% from 'macros.html' import client_badge, contact_links, visa_badge, progress_bar, priority_badge, dday_badge with context %}
+{% block page_title %}고객사 · {{ client.name }}{% endblock %}
+{% block content %}
+<div class="client-group-head mb-3"><span class="fs-5 fw-bold"><i class="bi bi-building"></i> {{ client.name }}</span>{{ client_badge(client) }}
+  {% if not client.is_active %}<span class="badge text-bg-secondary">비활성</span>{% endif %}
+  <span class="cg-count">외국인 임직원 {{ stat.people }}명 · 미처리 항목 {{ client.open_notes|length }}건</span></div>
+{% macro note_form(n, action) %}
+<form method="post" action="{{ action }}" class="row g-2">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="col-6 col-md-2"><label class="form-label small mb-1">종류</label>
+    <select name="kind" class="form-select form-select-sm">{% for k, label in NOTE_KINDS.items() %}<option value="{{ k }}" {{ 'selected' if (n.kind if n else (kind or 'request')) == k }}>{{ label }}</option>{% endfor %}</select></div>
+  <div class="col-6 col-md-2"><label class="form-label small mb-1">중요도</label>
+    <select name="importance" class="form-select form-select-sm">{% for k, label in NOTE_IMPORTANCE.items() %}<option value="{{ k }}" {{ 'selected' if (n.importance if n else 'high') == k }}>{{ label }}</option>{% endfor %}</select></div>
+  <div class="col-md-8"><label class="form-label small mb-1">제목 *</label><input name="title" value="{{ n.title if n else '' }}" class="form-control form-control-sm" required></div>
+  <div class="col-12"><label class="form-label small mb-1">내용</label><textarea name="content" rows="3" class="form-control form-control-sm" placeholder="요청 내용, 고려할 점, 인테리어 항목(도배·가구·가전 등), 계약 조항 원문 요약">{{ n.content if n and n.content else '' }}</textarea></div>
+  <div class="col-6 col-md-3"><label class="form-label small mb-1">비용(원)</label><input name="cost" value="{{ '{:,}'.format(n.cost) if n and n.cost else '' }}" class="form-control form-control-sm text-end cost-input" inputmode="numeric" placeholder="0"></div>
+  <div class="col-6 col-md-2 d-flex align-items-end"><div class="form-check mb-1"><input class="form-check-input" type="checkbox" name="cost_paid" value="1" id="paid{{ n.id if n else 'new' }}" {{ 'checked' if n and n.cost_paid }}><label class="form-check-label small" for="paid{{ n.id if n else 'new' }}">비용 집행 완료</label></div></div>
+  <div class="col-6 col-md-3"><label class="form-label small mb-1">출처</label><input name="source" value="{{ n.source if n and n.source else '' }}" class="form-control form-control-sm" placeholder="계약서 제5조, 견적서, 미팅"></div>
+  <div class="col-6 col-md-2"><label class="form-label small mb-1">기한</label><input type="date" name="due_date" value="{{ n.due_date if n and n.due_date else '' }}" class="form-control form-control-sm"></div>
+  <div class="col-md-2 d-flex align-items-end"><button class="btn btn-sm btn-primary w-100"><i class="bi bi-save"></i> {{ '저장' if n else '등록' }}</button></div>
+</form>
+{% endmacro %}
+
+<div class="d-flex flex-wrap gap-2 mb-3">
+  <a href="{{ url_for('clients.index') }}" class="btn btn-light btn-sm"><i class="bi bi-arrow-left"></i> 고객사 목록</a>
+  <a href="{{ url_for('clients.edit', client_id=client.id) }}" class="btn btn-primary btn-sm"><i class="bi bi-pencil"></i> 고객사 정보 수정</a>
+  <a href="{{ url_for('admin.employee_new', client_id=client.id) }}" class="btn btn-outline-primary btn-sm"><i class="bi bi-person-plus"></i> 이 고객사에 직원 등록</a>
+  <form method="post" action="{{ url_for('clients.toggle_active', client_id=client.id) }}" class="ms-auto" data-confirm="'{{ client.name }}' 고객사를 {{ '비활성 처리' if client.is_active else '다시 활성화' }}할까요?">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-outline-secondary btn-sm">{{ '비활성 처리' if client.is_active else '다시 활성화' }}</button></form>
+</div>
+
+<div class="row g-3">
+  <div class="col-lg-4">
+    <div class="card mb-3">
+      <div class="card-header">고객사 정보</div>
+      <div class="card-body small">
+        <dl class="row mb-0">
+          <dt class="col-4">업종</dt><dd class="col-8">{{ client.industry or '-' }}</dd>
+          <dt class="col-4">사업자번호</dt><dd class="col-8">{{ client.business_no or '-' }}</dd>
+          <dt class="col-4">주소</dt><dd class="col-8">{{ client.address or '-' }}</dd>
+          <dt class="col-4">담당자</dt><dd class="col-8">{{ client.contact_name or '-' }}
+            {% if client.contact_phone %}<br><a href="tel:{{ client.contact_phone }}"><i class="bi bi-telephone"></i> {{ client.contact_phone }}</a>{% endif %}
+            {% if client.contact_email %}<br><a href="mailto:{{ client.contact_email }}"><i class="bi bi-envelope"></i> {{ client.contact_email }}</a>{% endif %}</dd>
+          <dt class="col-4">계약 기간</dt><dd class="col-8">{{ client.contract_start|d }} ~ {{ client.contract_end|d }}
+            {% if client.contract_end %}<span class="badge {{ 'text-bg-danger' if client.contract_dday is not none and client.contract_dday <= 30 else 'text-bg-light border' }}">{{ dday(client.contract_end) }}</span>{% endif %}</dd>
+          {% if client.memo %}<dt class="col-4">메모</dt><dd class="col-8" style="white-space: pre-line">{{ client.memo }}</dd>{% endif %}
+        </dl>
+      </div>
+    </div>
+    <div class="card mb-3">
+      <div class="card-header">계약서 파일</div>
+      <div class="card-body small">
+        {% if client.contract_file %}<a href="{{ url_for('clients.contract_download', client_id=client.id) }}" class="d-block mb-2"><i class="bi bi-file-earmark-arrow-down"></i> {{ client.contract_file_name }}</a>{% else %}<div class="text-muted mb-2">올린 계약서가 없습니다.</div>{% endif %}
+        <form method="post" action="{{ url_for('clients.contract_upload', client_id=client.id) }}" enctype="multipart/form-data" class="d-flex gap-1">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="file" name="file" class="form-control form-control-sm" accept=".pdf,.doc,.docx,.hwp,.hwpx,.jpg,.jpeg,.png">
+          <button class="btn btn-sm btn-outline-primary text-nowrap">{{ '바꾸기' if client.contract_file else '올리기' }}</button>
+        </form>
+        <div class="text-muted mt-2">계약서에서 꼭 지켜야 할 조항은 오른쪽에 '계약 조항'으로 등록하세요. '필수'·'중요'로 등록하면 고객사 이름 옆에 표시됩니다.</div>
+      </div>
+    </div>
+    <div class="card mb-3">
+      <div class="card-header d-flex"><span>비용 요약</span><span class="ms-auto client-cost m-0">{{ client.cost_total|won }}</span></div>
+      <div class="card-body">
+        <div class="cost-summary">
+          {% for k, label in NOTE_KINDS.items() %}{% set v = client.cost_by_kind.get(k) %}{% if v %}
+          <div><small class="text-muted"><i class="bi {{ NOTE_KIND_ICONS[k] }}"></i> {{ label }}</small><b>{{ v|won }}</b></div>{% endif %}{% endfor %}
+          <div><small class="text-muted">미집행</small><b class="text-danger">{{ client.cost_unpaid|won if client.cost_unpaid else '0원' }}</b></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-8">
+    {# ---------- 요청사항·고려사항·주택 인테리어·계약 조항 ---------- #}
+    <div class="card mb-3">
+      <div class="card-header d-flex flex-wrap gap-2 align-items-center">
+        <span>요청사항 · 고려사항 · 비용</span>
+        <ul class="nav nav-pills nav-sm ms-auto small">
+          <li class="nav-item"><a class="nav-link py-1 {{ 'active' if not kind }}" href="{{ url_for('clients.detail', client_id=client.id) }}">전체</a></li>
+          {% for k, label in NOTE_KINDS.items() %}<li class="nav-item"><a class="nav-link py-1 {{ 'active' if kind == k }}" href="{{ url_for('clients.detail', client_id=client.id, kind=k) }}"><i class="bi {{ NOTE_KIND_ICONS[k] }}"></i> {{ label }}</a></li>{% endfor %}
+        </ul>
+      </div>
+      <div class="card-body">
+        <details class="mb-3" {{ 'open' if not notes }}>
+          <summary class="btn btn-sm btn-outline-primary"><i class="bi bi-plus-lg"></i> 새 항목 추가</summary>
+          <div class="border rounded p-2 mt-2">{{ note_form(None, url_for('clients.note_add', client_id=client.id, kind=kind)) }}</div>
+        </details>
+        {% for n in notes %}
+        <div class="note-row {{ 'done' if n.status == 'done' }}" id="note{{ n.id }}">
+          <div class="d-flex flex-wrap align-items-start gap-2">
+            <span class="badge imp-{{ n.importance }}">{{ NOTE_IMPORTANCE[n.importance] }}</span>
+            <span class="badge text-bg-light border"><i class="bi {{ NOTE_KIND_ICONS.get(n.kind, 'bi-dot') }}"></i> {{ NOTE_KINDS.get(n.kind, n.kind) }}</span>
+            <div class="flex-grow-1 min-w-0">
+              <div class="note-title fw-bold">{{ n.title }}</div>
+              {% if n.content %}<div class="small" style="white-space: pre-line">{{ n.content }}</div>{% endif %}
+              <div class="small text-muted mt-1">{% if n.source %}<i class="bi bi-bookmark"></i> {{ n.source }} · {% endif %}{% if n.due_date %}기한 {{ n.due_date|d }} {{ dday_badge(n.due_date) if n.status != 'done' }} · {% endif %}수정 {{ n.updated_at|dt }}</div>
+            </div>
+            {% if n.cost %}<div class="text-end"><div class="note-cost">{{ n.cost|won }}</div><small class="{{ 'text-success' if n.cost_paid else 'text-danger' }}">{{ '집행 완료' if n.cost_paid else '미집행' }}</small></div>{% endif %}
+            <div class="d-flex gap-1">
+              <button type="button" class="btn btn-sm btn-icon" data-bs-toggle="collapse" data-bs-target="#edit{{ n.id }}" title="내용 수정"><i class="bi bi-pencil"></i></button>
+              <form method="post" action="{{ url_for('clients.note_toggle', note_id=n.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button class="btn btn-sm btn-icon" title="{{ '다시 열기' if n.status == 'done' else '처리 완료' }}"><i class="bi {{ 'bi-arrow-counterclockwise' if n.status == 'done' else 'bi-check2-circle' }}"></i></button></form>
+              <form method="post" action="{{ url_for('clients.note_delete', note_id=n.id) }}" data-confirm="'{{ n.title }}' 항목을 삭제할까요?"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button class="btn btn-sm btn-icon text-danger" title="삭제"><i class="bi bi-trash"></i></button></form>
+            </div>
+          </div>
+          <div class="collapse mt-2" id="edit{{ n.id }}"><div class="border rounded p-2 bg-light">{{ note_form(n, url_for('clients.note_edit', note_id=n.id)) }}</div></div>
+        </div>
+        {% else %}
+        <div class="text-center text-muted py-3">등록된 항목이 없습니다.</div>
+        {% endfor %}
+      </div>
+    </div>
+
+    {# ---------- 소속 외국인 임직원 ---------- #}
+    <div class="card mb-3">
+      <div class="card-header d-flex align-items-center flex-wrap gap-2">
+        <span>소속 외국인 임직원 <span class="badge text-bg-light border">{{ stat.people }}명</span></span>
+        {% if stat.urgent %}<span class="badge pr-urgent"><i class="bi bi-lightning-charge-fill"></i> 긴급 {{ stat.urgent }}</span>{% endif %}
+        {% if stat.visa %}<span class="badge pc-b-visa"><i class="bi bi-passport"></i> 비자 임박 {{ stat.visa }}</span>{% endif %}
+      </div>
+      <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0 small">
+          <thead><tr><th>이름</th><th>국적·비자</th><th>비자 만료</th><th>현재 단계</th><th style="min-width:90px">진행률</th><th>할 일</th><th>연락처·채팅</th><th></th></tr></thead>
+          <tbody>
+          {% for e in emps %}{% set sm = summaries[e.id] %}
+            <tr>
+              <td><a href="{{ url_for('admin.employee_detail', emp_id=e.id) }}" class="fw-semibold">{{ e.name_ko }}</a><div class="text-muted">{{ e.emp_no }} · {{ e.name_en }}</div></td>
+              <td>{{ e.nationality }}<div><span class="badge text-bg-light border">{{ e.visa_type }}</span></div></td>
+              <td class="nowrap">{{ e.visa_expiry|d }} {{ visa_badge(e.visa_expiry) }}</td>
+              <td><span class="badge" style="background: {{ e.stage.color if e.stage else '#999' }}">{{ e.stage.name_ko if e.stage else '-' }}</span></td>
+              <td>{{ progress_bar(progress[e.id]) }}<div class="text-muted">{{ progress[e.id] }}%</div></td>
+              <td class="nowrap">{% if sm.urgent %}<span class="badge pr-urgent">긴급 {{ sm.urgent }}</span>{% endif %} {{ sm.open }}건
+                <a href="{{ url_for('admin.dashboard', view='people', emp=e.id, scope='all') }}" class="d-block">생애주기 <i class="bi bi-chevron-right"></i></a></td>
+              <td>{{ contact_links(e) }}</td>
+              <td><form method="post" action="{{ url_for('clients.unassign', client_id=client.id, emp_id=e.id) }}" data-confirm="{{ e.name_ko }} 직원을 이 고객사에서 뺄까요?">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-sm btn-icon" title="고객사에서 빼기"><i class="bi bi-x-lg"></i></button></form></td>
+            </tr>
+          {% else %}<tr><td colspan="8" class="text-center text-muted py-4">소속 직원이 없습니다. 아래에서 연결해 주세요.</td></tr>{% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% if others %}
+      <div class="card-footer bg-white">
+        <form method="post" action="{{ url_for('clients.assign', client_id=client.id) }}" class="d-flex flex-wrap gap-2 align-items-center">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <select name="employee_ids" multiple class="form-select form-select-sm" style="max-width: 420px; min-height: 90px">
+            {% for e in others %}<option value="{{ e.id }}">{{ e.name_ko }} · {{ e.nationality }} ({{ e.client.name if e.client else '미지정' }})</option>{% endfor %}
+          </select>
+          <button class="btn btn-sm btn-outline-primary"><i class="bi bi-link-45deg"></i> 선택한 직원을 이 고객사로 연결</button>
+          <span class="small text-muted">Ctrl(⌘)을 누른 채 여러 명 선택</span>
+        </form>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+document.querySelectorAll(".cost-input").forEach((el) => el.addEventListener("input", () => {
+  const n = el.value.replace(/[^0-9]/g, "");
+  el.value = n ? Number(n).toLocaleString("ko-KR") : "";
+}));
+</script>
+{% endblock %}

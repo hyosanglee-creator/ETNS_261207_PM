@@ -55,3 +55,25 @@ function showToast(msg, type = "success") {
   area.appendChild(el);
   new bootstrap.Toast(el, { delay: 5000 }).show();
 }
+
+// 고객사 '필수·중요' 표시: 스크롤 영역에 잘리지 않도록 화면 기준으로 띄운다
+(function () {
+  function place(el) {
+    const pop = el.querySelector(".ca-pop");
+    if (!pop) return;
+    const r = el.getBoundingClientRect();
+    pop.style.position = "fixed";
+    pop.style.display = "block";
+    const w = pop.offsetWidth, h = pop.offsetHeight;
+    let left = Math.min(r.left, window.innerWidth - w - 8);
+    let top = r.bottom + 6;
+    if (top + h > window.innerHeight - 8) top = Math.max(8, r.top - h - 6);
+    pop.style.left = Math.max(8, left) + "px";
+    pop.style.top = top + "px";
+  }
+  function hide(el) { const pop = el.querySelector(".ca-pop"); if (pop) pop.style.display = ""; }
+  document.addEventListener("mouseover", (e) => { const el = e.target.closest?.(".client-alert"); if (el) place(el); });
+  document.addEventListener("mouseout", (e) => { const el = e.target.closest?.(".client-alert"); if (el && !el.contains(e.relatedTarget)) hide(el); });
+  document.addEventListener("focusin", (e) => { const el = e.target.closest?.(".client-alert"); if (el) place(el); });
+  document.addEventListener("focusout", (e) => { const el = e.target.closest?.(".client-alert"); if (el) hide(el); });
+})();

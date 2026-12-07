@@ -1,11 +1,13 @@
 {% extends 'base.html' %}
-{% from 'macros.html' import status_badge, visa_badge, progress_bar, timeline, stage_steps with context %}
+{% from 'macros.html' import status_badge, visa_badge, progress_bar, timeline, stage_steps, client_tag, contact_links with context %}
 {% block page_title %}{{ emp.name_ko }} <small class="text-muted">{{ emp.emp_no }}</small>{% endblock %}
 {% block content %}
 {% if not emp.is_active %}
 <div class="alert alert-secondary d-flex align-items-center gap-2"><i class="bi bi-person-x"></i> 비활성 처리된 직원입니다. 이력은 그대로 보존됩니다.
   <form method="post" action="{{ url_for('admin.employee_restore', emp_id=emp.id) }}" class="ms-auto"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-sm btn-success">다시 활성화</button></form></div>
 {% endif %}
+
+<div class="client-group-head mb-3">{{ client_tag(emp.client) }}<span class="ms-3">{{ contact_links(emp) }}</span></div>
 
 <div class="d-flex flex-wrap gap-2 mb-3">
   <a href="{{ url_for('admin.employee_edit', emp_id=emp.id) }}" class="btn btn-primary btn-sm"><i class="bi bi-pencil"></i> 수정</a>
@@ -46,7 +48,9 @@
           <dt class="col-4">계약 만료</dt><dd class="col-8">{{ emp.contract_end|d }}</dd>
           <dt class="col-4">퇴사일</dt><dd class="col-8">{{ emp.resignation_date|d }}</dd>
           <dt class="col-4">체류지</dt><dd class="col-8">{{ emp.address or '-' }}</dd>
-          <dt class="col-4">연락처</dt><dd class="col-8">{{ emp.phone or '-' }}<br>{{ emp.email or '' }}</dd>
+          <dt class="col-4">고객사</dt><dd class="col-8">{{ emp.client.name if emp.client else '미지정' }}</dd>
+          <dt class="col-4">연락처</dt><dd class="col-8">{{ contact_links(emp) }}<br>{{ emp.email or '' }}</dd>
+          <dt class="col-4">메신저</dt><dd class="col-8">{{ emp.chat_label }}{% if emp.chat_id %} · {{ emp.chat_id }}{% endif %}</dd>
           <dt class="col-4">언어</dt><dd class="col-8">{{ emp.language }}</dd>
           <dt class="col-4">로그인 ID</dt><dd class="col-8"><code>{{ emp.user.login_id if emp.user else '-' }}</code></dd>
           <dt class="col-4">ESRM ID</dt><dd class="col-8">{{ emp.esrm_id or '미등록' }}</dd>

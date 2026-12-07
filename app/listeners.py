@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from .extensions import db
 from .models import (
-    ActivityLog, Case, ChecklistItem, Employee, Law, LifecycleStage, Playbook, Task, STATUS_LABELS,
+    ActivityLog, Case, ChecklistItem, Client, ClientNote, Employee, Law, LifecycleStage, Playbook, Task, STATUS_LABELS,
 )
 from .utils import current_change_info
 
@@ -17,13 +17,15 @@ TRACKED = {
     Case: "case",
     Law: "law",
     Playbook: "playbook",
+    Client: "client",
+    ClientNote: "client_note",
 }
 ESRM_TRACKED = {"employee", "checklist_item", "task"}
 IGNORE_FIELDS = {"created_at", "updated_at", "id"}
 
 ENTITY_LABELS = {
     "employee": "직원", "checklist_item": "체크리스트", "task": "업무", "case": "사례",
-    "law": "법령", "playbook": "플레이북",
+    "law": "법령", "playbook": "플레이북", "client": "고객사", "client_note": "고객사 요청·계약",
 }
 FIELD_LABELS = {
     "name_ko": "이름", "name_en": "영문 이름", "nationality": "국적", "department": "부서", "position": "직급",
@@ -34,7 +36,9 @@ FIELD_LABELS = {
     "assignee_id": "담당자", "memo": "메모", "start_date": "시작일", "end_date": "종료일",
     "progress": "진행률", "title": "제목", "summary": "요약", "amended_on": "개정일", "needs_review": "검토 필요",
     "steps": "처리 경로", "result": "결과", "response": "대응 내용", "esrm_id": "ESRM ID",
-    "stage_started_on": "단계 시작일", "name": "이름", "description": "설명",
+    "stage_started_on": "단계 시작일", "client_id": "고객사", "chat_type": "메신저", "chat_id": "메신저 아이디", "importance": "중요도", "cost": "비용", "cost_paid": "비용 집행", "content": "내용", "source": "출처",
+    "kind": "종류",
+    "contract_start": "계약 시작일", "contract_end": "계약 만료일", "name": "이름", "description": "설명",
 }
 
 
@@ -48,6 +52,9 @@ def _fmt(field, value):
     if field == "current_stage_id":
         st = db.session.get(LifecycleStage, value) if value else None
         return st.name_ko if st else str(value)
+    if field == "client_id":
+        c = db.session.get(Client, value) if value else None
+        return c.name if c else str(value)
     if isinstance(value, bool):
         return "예" if value else "아니오"
     if isinstance(value, (list, dict)):
@@ -66,7 +73,9 @@ def _employee_id(obj, etype):
 def _label(obj, etype):
     if etype == "employee":
         return obj.name_ko
-    if etype in ("checklist_item", "case", "playbook"):
+    if etype == "client":
+        return obj.name
+    if etype in ("checklist_item", "case", "playbook", "client_note"):
         return obj.title
     if etype == "task":
         return obj.name

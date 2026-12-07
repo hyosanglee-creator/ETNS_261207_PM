@@ -7,7 +7,7 @@ from datetime import date, datetime, timedelta
 
 from .extensions import db
 from .models import (
-    ActivityLog, Case, ChecklistItem, ChecklistTemplate, Employee, ESRMSyncLog, Inquiry, Law, LifecycleStage, Playbook,
+    ActivityLog, Case, ChecklistItem, ChecklistTemplate, Client, ClientNote, Employee, ESRMSyncLog, Inquiry, Law, LifecycleStage, Playbook,
     Situation, Task, User,
 )
 from .services import apply_playbook, generate_checklist
@@ -198,6 +198,47 @@ EMPLOYEES = [
     ("EMP013", "아웅 코", "Aung Ko", "미얀마", "E-9", "생산1팀", "사원", "EXIT", -1800, -1805, 40, -3, -3, "my", 1, "경기도 화성시 팔탄면"),
 ]
 
+# 고객사 샘플 (가상의 회사): 이름, 업종, 담당자, 전화, 이메일, 주소, 계약 시작(일), 계약 만료(일), 소속 부서
+CLIENTS = [
+    ("한빛정밀", "제조(자동차 부품)", "이수진 과장", "031-480-1200", "hr@hanbit-sample.kr", "경기도 안산시 단원구 성곡동",
+     -730, 45, ["생산1팀", "생산2팀"]),
+    ("대성로지스", "물류·창고", "최민호 팀장", "041-530-7700", "people@daesung-sample.kr", "충남 아산시 둔포면",
+     -400, 330, ["물류팀"]),
+    ("미래바이오텍", "연구·IT 서비스", "정하늘 책임", "02-6200-3300", "global@mirae-sample.kr", "경기도 성남시 분당구 판교로",
+     -200, 530, ["연구소", "IT팀", "품질관리팀", "경영지원팀"]),
+]
+# 고객사 요청사항·고려사항·주택 인테리어·계약 조항: 고객사, 종류, 중요도, 제목, 내용, 출처, 기한(일 / None), 완료 여부, 비용(원)
+CLIENT_NOTES = [
+    ("한빛정밀", "housing", "high", "신규 입국자 기숙사 2호실 인테리어",
+     "도배·장판 교체, 2층 침대 2개, 개인 사물함 4개, 에어컨 1대 설치. 12월 입국 전 완료 필요.", "견적서 (한빛인테리어)", 14, False, 6_800_000),
+    ("한빛정밀", "housing", "normal", "기숙사 공용 주방 가전 교체", "냉장고·전자레인지·인덕션 교체.", "현장 점검", None, False, 2_150_000),
+    ("한빛정밀", "consider", "high", "할랄 식단 제공 검토", "인도네시아 근로자 입국 예정으로 구내식당 할랄 메뉴 추가 여부 검토.",
+     "고객사 인사팀", 30, False, None),
+    ("대성로지스", "housing", "high", "숙소 방범창·도어락 설치", "숙소 1층 방범창 4곳, 전자 도어락 3개 설치.", "숙소 점검 결과", 21, False, 1_900_000),
+    ("대성로지스", "consider", "normal", "야간 근무 통근 차량", "야간조 근무자 통근 차량(승합 1대) 운영 비용 검토.", "고객사 메일", None, False, 1_200_000),
+    ("미래바이오텍", "housing", "normal", "E-7 연구원 사택 입주 청소·가구", "가족 동반 입주 전 사택 청소, 커튼·식탁 구입.", "사택 담당", 40, True, 1_350_000),
+    ("한빛정밀", "contract", "critical", "비자 만료 60일 전 서면 통보 의무",
+     "외국인 근로자의 체류기간 만료 60일 전까지 연장 가능 여부와 일정을 고객사 인사팀에 서면으로 통보해야 한다. 미통보 시 위약 사유.",
+     "위탁계약서 제7조 2항", None, False),
+    ("한빛정밀", "contract", "high", "산재 발생 시 24시간 이내 보고",
+     "업무 중 사고 발생 시 24시간 이내 고객사 안전관리자에게 보고하고 산업재해조사표 사본을 공유한다.",
+     "위탁계약서 제11조", None, False),
+    ("한빛정밀", "request", "high", "12월 신규 입국자 기숙사 배정 명단 요청",
+     "12월 입국 예정자의 기숙사 배정 명단과 입국일을 미리 보내 달라는 요청.", "2026-11 정기 미팅", 10, False),
+    ("한빛정밀", "request", "normal", "모국어 안전교육 자료 비치", "베트남어·네팔어 안전교육 자료를 라인별로 비치해 달라는 요청.",
+     "현장 담당자 전화", None, True),
+    ("대성로지스", "contract", "critical", "근무처 변경·이탈 시 즉시 통보",
+     "근로자 이탈 또는 근무처 변경 사유 발생 시 당일 고객사에 통보한다. 고용변동 신고는 대행사가 기한 내 처리.",
+     "업무위탁계약서 제5조", None, False),
+    ("대성로지스", "request", "high", "지게차 안전교육 이수증 제출", "물류팀 외국인 근로자 전원의 지게차 안전교육 이수증을 이번 달 안에 제출 요청.",
+     "고객사 메일 (최민호 팀장)", 20, False),
+    ("미래바이오텍", "contract", "high", "연구 보안서약서 입사 전 징구",
+     "연구소·IT 직무 외국인은 입사 전에 보안서약서와 반출 금지 서약을 받아 원본을 고객사에 전달한다.",
+     "서비스 계약서 부속서 2", None, False),
+    ("미래바이오텍", "request", "normal", "가족 초청 진행 상황 월 1회 공유", "E-7 연구원의 가족 초청 진행 상황을 월 1회 메일로 공유 요청.",
+     "킥오프 미팅", None, False),
+]
+
 CASES = [
     ("VISA_EXPIRY", "베트남", "E-9", -400, "체류기간 만료 2주 전 연장 신청 누락 발견", "재고용 대상자의 체류기간 만료 14일 전에 연장 신청이 누락된 것을 발견함.",
      "하이코리아 방문 예약이 마감되어 전자민원으로 즉시 신청하고, 재고용 확인서를 고용센터에서 당일 발급받음.", "만료 5일 전 연장허가 완료. 이후 D-120 사전 알림을 체크리스트에 추가함.", "success", 9, ["연장", "재고용", "전자민원"], ["IMM25", "EPS18"]),
@@ -329,6 +370,8 @@ def _seed():
         emps.append(emp)
     db.session.flush()
 
+    seed_clients()
+
     # 추가 일반 업무 (간트)
     extra = [
         (0, "체류기간 연장 서류 수집", -5, 6, 30), (2, "재고용 면담", 3, 4, 0), (5, "갱신 계약 조건 협의", -2, 10, 50),
@@ -438,6 +481,33 @@ def seed_notifications():
                                     created_at=datetime.combine(law.amended_on, datetime.min.time()) + timedelta(hours=9)))
 
 
+def seed_clients():
+    """고객사 샘플을 넣고 부서 기준으로 직원을 연결한다 (이미 고객사가 있으면 아무것도 하지 않음)."""
+    if Client.query.first():
+        return False
+    admin = User.query.filter_by(login_id="admin").first()
+    by_dept = {}
+    for name, ind, cname, phone, email, addr, cstart, cend, depts in CLIENTS:
+        c = Client(name=name, industry=ind, contact_name=cname, contact_phone=phone, contact_email=email,
+                   address=addr, contract_start=d(cstart), contract_end=d(cend))
+        db.session.add(c)
+        for dept in depts:
+            by_dept[dept] = c
+    db.session.flush()
+    clients = {c.name: c for c in Client.query.all()}
+    for row in CLIENT_NOTES:
+        cname, kind, imp, title, content, source, due, done = row[:8]
+        cost = row[8] if len(row) > 8 else None
+        db.session.add(ClientNote(client=clients[cname], kind=kind, importance=imp, title=title, content=content,
+                                  cost=cost, cost_paid=bool(cost and done),
+                                  source=source, due_date=d(due) if due is not None else None,
+                                  status="done" if done else "open", created_by=admin.id if admin else None))
+    first = clients[CLIENTS[0][0]]
+    for e in Employee.query.filter(Employee.client_id.is_(None)).all():
+        e.client = by_dept.get(e.department, first)
+    return True
+
+
 def backfill():
     """기존 DB 를 새 기능에 맞춰 보완: 법령 키워드, 비자 33일 기준, 알림 샘플."""
     from .models import Notification
@@ -460,6 +530,8 @@ def backfill():
                         dur = (item.task.end_date - item.task.start_date).days
                         item.task.end_date = due
                         item.task.start_date = due - timedelta(days=dur)
+    if seed_clients():
+        changed = True
     if not Notification.query.first():
         # 처음 보완할 때: 샘플 사례의 등록일을 발생일 기준으로 맞춰 'NEW' 표시가 모두 붙지 않게 한다
         for c in Case.query.filter(Case.source_entity.is_(None)).all():

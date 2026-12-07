@@ -393,3 +393,71 @@ def test_inbox_docs_panel_and_memos(app, client):
     client.get("/logout")
     login(client, "admin", "manager1")
     assert client.delete(f"/admin/api/memos/{mid}").get_json()["ok"]
+
+
+def test_clients_notes_costs_and_contacts(app, client):
+    from app.models import Client, ClientNote
+
+    login(client)
+    with app.app_context():
+        c = Client.query.filter_by(name="한빛정밀").first()
+        assert c and c.active_employees and c.alert_level == "critical" and c.cost_total > 0
+        cid, emp = c.id, c.active_employees[0]
+        emp_id, emp_name = emp.id, emp.name_ko
+        assert Employee.query.filter(Employee.client_id.is_(None)).count() == 0
+    for url in ["/clients/", f"/clients/{cid}", f"/clients/{cid}?kind=housing", f"/clients/{cid}/edit", "/clients/new",
+                "/admin/dashboard?view=board", "/admin/dashboard?view=people", "/admin/dashboard?view=tasks",
+                f"/admin/dashboard?client={cid}", "/admin/dashboard?client=none", f"/admin/employees?client={cid}",
+                f"/admin/inquiries?emp={emp_id}"]:
+        assert client.get(url).status_code == 200, url
+    board = client.get("/admin/dashboard?view=board&scope=all").get_data(as_text=True)
+    assert "한빛정밀" in board and "client-alert" in board and "tel:" in board
+    # 항목 추가 → 비용 표시 → 내용·비용 수정
+    r = client.post(f"/clients/{cid}/notes", data={"kind": "housing", "importance": "high", "title": "숙소 도배",
+                                                   "content": "3호실", "cost": "1,234,000"}, follow_redirects=True)
+    assert "1,234,000원" in r.get_data(as_text=True)
+    with app.app_context():
+        n = ClientNote.query.filter_by(title="숙소 도배").first()
+        nid = n.id
+    client.post(f"/clients/notes/{nid}/edit", data={"kind": "consider", "importance": "critical", "title": "숙소 도배·장판",
+                                                    "content": "3호실, 4호실", "cost": "2000000", "cost_paid": "1"})
+    with app.app_context():
+        n = db.session.get(ClientNote, nid)
+        assert (n.title, n.kind, n.importance, n.cost, n.cost_paid, n.content) == (
+            "숙소 도배·장판", "consider", "critical", 2_000_000, True, "3호실, 4호실")
+    client.post(f"/clients/notes/{nid}/toggle")
+    with app.app_context():
+        assert db.session.get(ClientNote, nid).status == "done"
+    client.post(f"/clients/notes/{nid}/delete")
+    with app.app_context():
+        assert db.session.get(ClientNote, nid) is None
+    # 새 고객사 + 직원 연결·해제
+    r = client.post("/clients/new", data={"name": "테스트상사", "contract_end": "2020-01-01"}, follow_redirects=True)
+    assert "테스트상사" in r.get_data(as_text=True)
+    with app.app_context():
+        new_id = Client.query.filter_by(name="테스트상사").first().id
+    client.post(f"/clients/{new_id}/employees", data={"employee_ids": [str(emp_id)]})
+    with app.app_context():
+        assert db.session.get(Employee, emp_id).client_id == new_id
+        assert db.session.get(Client, new_id).alert_level == "critical"  # 계약 만료 지남
+    client.post(f"/clients/{new_id}/employees/{emp_id}/remove")
+    with app.app_context():
+        assert db.session.get(Employee, emp_id).client_id is None
+    # 계약서 업로드·다운로드
+    r = client.post(f"/clients/{cid}/contract", data={"file": (io.BytesIO(b"%PDF-1.4 test"), "계약서.pdf")},
+                    content_type="multipart/form-data")
+    assert r.status_code == 302
+    assert client.get(f"/clients/{cid}/contract").data.startswith(b"%PDF")
+    # 메신저 채팅 링크
+    with app.app_context():
+        e = db.session.get(Employee, emp_id)
+        e.phone, e.chat_type, e.chat_id = "010-1234-5678", "whatsapp", None
+        assert e.chat_link == "https://wa.me/821012345678"
+        e.chat_type, e.chat_id = "kakao", "https://open.kakao.com/o/abc"
+        assert e.chat_link == "https://open.kakao.com/o/abc"
+        e.chat_type = None
+        assert e.chat_link is None and e.tel_link == "tel:01012345678"
+    # 직원 수정 화면에서 고객사·메신저 저장
+    r = client.get(f"/admin/employees/{emp_id}/edit")
+    assert "채팅 메신저" in r.get_data(as_text=True) and "고객사" in r.get_data(as_text=True)
+    assert client.get("/admin/employees/export").get_data(as_text=True).splitlines()[0].endswith("고객사")
