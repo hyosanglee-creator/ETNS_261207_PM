@@ -317,8 +317,16 @@ def test_inbox_docs_panel_and_memos(app, client):
     assert 'class="sum-cards"' in html and 'id="relocPanel"' in html  # 기본 화면 = 기한 대시보드
     assert 'id="docsPanel"' in html and 'id="memoPanel"' in html  # 떠 있는 버튼·패널
     panel = client.get("/admin/panel/docs").get_data(as_text=True)
-    assert "바뀐 서류·절차" in panel and "출입국관리법 제25조" in panel and "통합신청서" in panel
+    assert "해야 할 업무" in panel and "진행 중인 업무" in panel and "오늘 끝낸 업무" in panel
+    assert "출입국관리법 제25조" in panel  # 바뀐 법령은 접힌 영역에
     assert client.get("/admin/panel/docs?emp=1").status_code == 200
+    assert 'class="wk-item' in panel and "D-" in panel and 'class="wk-docs"' in panel  # D-day·필요 서류
+    # 체크하면 오늘 끝낸 업무로 이동
+    import re
+    url = re.search(r'class="wk-item " data-url="([^"]+)"', panel).group(1)
+    client.post(url, data={"status": "done"}, headers={"X-Requested-With": "fetch"})
+    after = client.get("/admin/panel/docs").get_data(as_text=True)
+    assert after.count('wk-item is-done') == panel.count('wk-item is-done') + 1
     # 메모
     r = client.post("/admin/api/memos", json={"content": "외국인등록증 사본 받기", "employee_id": 1}).get_json()
     mid = r["memo"]["id"]
@@ -477,7 +485,7 @@ def test_reloc_rules_are_deterministic():
     assert r["STAY_EXTEND"].calc(date(2026, 6, 30), emp) == date(2026, 5, 28)  # 만료 33일 전
     assert r["STAY_EXTEND"].opens(date(2026, 6, 30)) == date(2026, 2, 28)  # 4개월 전부터 신청
     assert r["CLIENT_VISA_NOTICE"].calc(date(2026, 6, 30), emp) == date(2026, 5, 1)
-    assert [status_color(d) for d in (-1, 0, 7, 8, 30, 31)] == ["red", "red", "red", "orange", "orange", "green"]
+    assert [status_color(d) for d in (-1, 0, 7, 8, 30, 31)] == ["late", "red", "red", "orange", "orange", "green"]
     assert status_color(-5, done=True) == "gray"
 
 
@@ -625,3 +633,16 @@ def test_reloc_client_card_feeds_deadlines(app, client):
         d = next(d for d in engine.deadlines_for(emp) if d.code == "CLIENT_VISA_NOTICE")
         assert d.due == emp.visa_expiry - timedelta(days=45)
     assert "450,000원" in client.get(f"/reloc/package/{eid}?t=HOUSING&lang=ko").get_data(as_text=True)
+
+
+def test_demo_dates_one_overdue_rest_about_a_week(app):
+    from app.models import Employee
+    from app.reloc import engine
+    from app.reloc.seed import rebalance_demo_dates
+
+    with app.app_context():
+        assert rebalance_demo_dates() is False  # 시작할 때 이미 한 번 적용됨
+        open_ = [d for e in Employee.query.filter_by(direction="inbound", is_active=True).all()
+                 for d in engine.deadlines_for(e) if not d.missing and not d.done and d.days_left <= 30]
+        assert sum(d.days_left < 0 for d in open_) == 1
+        assert all(d.days_left >= 5 for d in open_ if d.days_left >= 0)

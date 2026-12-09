@@ -105,11 +105,13 @@ BASE_FIELD_NAMES = {f for f, _, _ in BASE_FIELDS}
 
 
 def status_color(days_left, done=False):
-    """상태 색 4가지만: 완료(gray) · 여유(green) · 30일 이내(orange) · 7일 이내·지연(red)"""
+    """상태 색: 완료(gray) · 여유(green) · 30일 이내(orange) · 7일 이내(red) · 지연(late, 자주색)"""
     if done:
         return "gray"
     if days_left is None:
         return "gray"
+    if days_left < 0:
+        return "late"
     if days_left <= 7:
         return "red"
     if days_left <= 30:

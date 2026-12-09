@@ -17,8 +17,8 @@
 
 {% set cards = [
   ('today', '오늘 마감', 'bi-alarm', summary.today, 'hot', '오늘이 기한인 일'),
-  ('week', '이번 주', 'bi-calendar-week', summary.week, 'warm', '7일 안에 돌아오는 기한'),
-  ('overdue', '지연', 'bi-exclamation-octagon', summary.overdue, 'hot', '기한이 지났는데 처리 안 됨'),
+  ('week', '이번 주', 'bi-calendar-week', summary.week, 'soon', '7일 안에 돌아오는 기한'),
+  ('overdue', '지연', 'bi-exclamation-octagon', summary.overdue, 'late', '기한이 지났는데 처리 안 됨'),
   ('confirm', '확인 대기', 'bi-patch-question', summary.confirm, '', '120일 안 초안 기한'),
 ] %}
 <div class="sum-cards">
@@ -63,7 +63,7 @@
   {% if flt or q or client_id %}<a class="small" href="{{ url_for('reloc.index', scope=scope) }}">필터 지우기</a>{% endif %}
   <div class="ms-auto small text-muted d-flex gap-3">
     <span><span class="dot green"></span> 여유</span><span><span class="dot orange"></span> 30일 이내</span>
-    <span><span class="dot red"></span> 7일 이내·지연</span><span><span class="dot gray"></span> 완료</span>
+    <span><span class="dot red"></span> 7일 이내</span><span><span class="dot late"></span> 지연</span><span><span class="dot gray"></span> 완료</span>
   </div>
 </form>
 

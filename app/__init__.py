@@ -121,13 +121,18 @@ def create_app(config_class=DevelopmentConfig):
 
         if not seed_if_empty():
             backfill()
-        from .reloc.seed import seed_reloc
+        from .reloc.seed import rebalance_demo_dates, seed_reloc
 
         try:
             seed_reloc()
         except Exception as e:  # noqa: BLE001  샘플 데이터 실패가 앱 시작을 막지 않게
             db.session.rollback()
             app.logger.warning("릴로케이션 샘플 데이터를 넣지 못했습니다: %s", e)
+        try:
+            rebalance_demo_dates()
+        except Exception as e:  # noqa: BLE001
+            db.session.rollback()
+            app.logger.warning("시연용 기한을 정리하지 못했습니다: %s", e)
 
     _start_scheduler(app)
     return app
@@ -344,9 +349,10 @@ def _register_cli(app):
         db.create_all()
         setup_fts(app)
         seed_if_empty()
-        from .reloc.seed import seed_reloc
+        from .reloc.seed import rebalance_demo_dates, seed_reloc
 
         seed_reloc()
+        rebalance_demo_dates()
         print("DB 초기화 및 샘플 데이터 입력 완료")
 
 

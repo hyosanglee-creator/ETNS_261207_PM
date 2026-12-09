@@ -1,5 +1,5 @@
 {% macro dday_pill(days, color) -%}
-<span class="pill c-{{ color }}">{% if days is none %}-{% elif days < 0 %}{{ -days }}일 지남{% elif days == 0 %}오늘{% else %}D-{{ days }}{% endif %}</span>
+<span class="pill c-{{ color }}">{% if days is none %}-{% elif days < 0 %}<i class="bi bi-exclamation-triangle-fill"></i> {{ -days }}일 지연{% elif days == 0 %}오늘{% else %}D-{{ days }}{% endif %}</span>
 {%- endmacro %}
 
 {% macro status_chip(status) -%}

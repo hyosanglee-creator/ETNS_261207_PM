@@ -216,3 +216,66 @@ def seed_reloc():
     finally:
         db.session.info["skip_activity_log"] = False
     return True
+
+
+DEMO_MARK = "DEMO_DATES_V1"
+
+
+def rebalance_demo_dates():
+    """샘플 직원(EMP001~013) 기한을 시연용으로 맞춘다 (한 번만, 변경 이력에 표시를 남김).
+
+    지연은 1건만 남기고, 지연·30일 이내인 나머지는 D-5~D-9(약 일주일)로 옮긴다.
+    실제 직원(샘플 사번이 아닌 사람)의 날짜는 건드리지 않는다.
+    """
+    from ..models import ActivityLog
+    from . import engine
+
+    if ActivityLog.query.filter_by(entity_type="system", action="demo_dates").first():
+        return False
+    db.session.info["skip_activity_log"] = True
+    try:
+        emps = Employee.query.filter(Employee.emp_no.in_(list(EMP_DATES)), Employee.direction == "inbound",
+                                     Employee.is_active.is_(True)).order_by(Employee.emp_no).all()
+
+        def groups():
+            """(직원, 기준일 필드) → 열린 기한(30일 이내·지연) 목록"""
+            out = {}
+            for e in emps:
+                for d in engine.deadlines_for(e):
+                    if d.missing or d.done or d.days_left > 30:
+                        continue
+                    out.setdefault((e, d.rule.base_field), []).append(d)
+            return out
+
+        def shift(e, fld, days):
+            """기준일을 옮기고, 그 기준일로 계산하는 기한의 확인 기록도 새 기한으로 옮긴다"""
+            olds = {d.code: d for d in engine.deadlines_for(e) if d.rule.base_field == fld}
+            setattr(e, fld, getattr(e, fld) + timedelta(days=days))
+            for d in engine.deadlines_for(e):
+                o = olds.get(d.code)
+                if o and o.check and d.due and o.check.due_date != d.due:
+                    o.check.due_date = d.due
+            db.session.flush()
+
+        g = groups()
+        # 지연으로 남길 1건: 지연 항목이 하나뿐인 묶음 중 가장 덜 늦은 것
+        late = sorted(((min(x.days_left for x in v), k) for k, v in g.items()
+                       if sum(1 for x in v if x.days_left < 0) == 1), key=lambda t: -t[0])
+        keep = late[0][1] if late else None
+        targets = [7, 5, 8, 6, 9]
+        for i, (k, v) in enumerate(sorted(g.items(), key=lambda kv: kv[0][0].emp_no)):
+            first = min(x.days_left for x in v)
+            want = -3 if k == keep else targets[i % len(targets)]
+            if first != want:
+                shift(k[0], k[1], want - first)
+        # 달 단위 규칙 반올림 보정 한 번 더
+        for (e, fld), v in groups().items():
+            first = min(x.days_left for x in v)
+            if (e, fld) != keep and first < 5:
+                shift(e, fld, 7 - first)
+        db.session.add(ActivityLog(entity_type="system", action="demo_dates", source="system",
+                                   description=f"{DEMO_MARK}: 시연용 기한 정리 (지연 1건, 나머지 약 일주일)"))
+        db.session.commit()
+    finally:
+        db.session.info.pop("skip_activity_log", None)
+    return True

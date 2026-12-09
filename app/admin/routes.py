@@ -632,17 +632,34 @@ def panel_docs():
                                 "needs_review": any(t.needs_review for t in tpls) or any(p.needs_review for p in pbs)})
         else:
             case_changes.append(ch)
-    # 곧 필요한 서류 (기한 지남 + 21일 이내)
+    # 오늘의 업무: 릴로케이션 기한(①)을 해야 할 / 진행 중 / 끝낸 업무로 나누고, 필요한 서류(②)를 붙인다
+    from ..models import PackageTemplate
+    from ..reloc import engine
+
     if emp:
         emps = [emp]
     else:
-        emps = Employee.query.filter_by(is_active=True, manager_id=current_user.id).all() or \
-            Employee.query.filter_by(is_active=True).all()
-    limit = date.today() + timedelta(days=21)
-    needed = [i for e in emps for i in _open_items(e) if i.required_docs and (i.due_date is None or i.due_date <= limit)]
-    needed.sort(key=lambda i: (i.due_date or date.max))
+        q = Employee.query.filter_by(is_active=True, direction="inbound")
+        emps = q.filter_by(manager_id=current_user.id).all() or q.all()
+    docs_by_tpl = {t.code: [d.get("ko") for d in (t.docs or [])] for t in PackageTemplate.query.all()}
+    today = date.today()
+    work = {"todo": [], "doing": [], "done": []}
+    for e in emps:
+        for d in engine.deadlines_for(e):
+            if d.missing:
+                continue
+            item = {"d": d, "docs": docs_by_tpl.get(d.rule.package, []) if d.rule.package else []}
+            if d.status == "done":
+                if d.check and d.check.done_at and d.check.done_at.date() == today:
+                    work["done"].append(item)
+            elif d.status == "confirmed":
+                work["doing"].append(item)
+            elif d.days_left <= 30:
+                work["todo"].append(item)
+    for k in work:
+        work[k].sort(key=lambda x: x["d"].due)
     return render_template("admin/_docs_panel.html", emp=emp, law_changes=law_changes, case_changes=case_changes,
-                           needed=needed[:40])
+                           work=work)
 
 
 def _own_memo(mid):

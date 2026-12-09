@@ -6,7 +6,9 @@
   function currentEmployee() {
     const j = document.querySelector(".journey[data-emp]");
     if (j) return { id: j.dataset.emp, name: j.querySelector(".jname")?.childNodes[0]?.textContent.trim() || "선택한 직원" };
-    const m = location.pathname.match(/\/(?:admin\/employees|lifecycle\/checklist|gantt\/employee)\/(\d+)/);
+    const rp = document.querySelector("#relocPanel.show .offcanvas-body[data-emp]");
+    if (rp) return { id: rp.dataset.emp, name: "선택한 직원" };
+    const m = location.pathname.match(/\/(?:admin\/employees|lifecycle\/checklist|reloc\/person|reloc\/package|reloc\/handover)\/(\d+)/);
     if (m) return { id: m[1], name: document.querySelector(".topbar .fw-semibold")?.textContent.trim().split(" ")[0] || "이 직원" };
     return null;
   }
@@ -23,9 +25,34 @@
         const res = await fetch(docs.dataset.url + (emp ? `?emp=${emp.id}` : ""));
         body.innerHTML = await res.text();
         body.querySelector(".dp-all")?.addEventListener("click", (e) => { e.preventDefault(); showAll = true; loadDocs(); });
+        bindWork(body);
       } catch (e) { body.innerHTML = '<div class="p-4 text-danger small">불러오지 못했습니다.</div>'; }
     }
-    docs.addEventListener("show.bs.offcanvas", () => { showAll = false; loadDocs(); });
+    let changed = false;
+    const token = document.querySelector('meta[name="csrf-token"]')?.content || "";
+    async function setStatus(url, status) {
+      const fd = new FormData(); fd.set("csrf_token", token); fd.set("status", status);
+      const res = await fetch(url, { method: "POST", body: fd, headers: { "X-Requested-With": "fetch" } });
+      if (!res.ok) { alert("처리하지 못했습니다 (" + res.status + ")"); return; }
+      changed = true;
+      loadDocs();
+    }
+    function bindWork(body) {
+      body.querySelectorAll(".wk-item").forEach((it) => {
+        it.querySelector(".wk-cb")?.addEventListener("change", (e) => {
+          it.classList.add("busy");
+          setStatus(it.dataset.url, e.target.checked ? "done" : e.target.dataset.status);
+        });
+        it.querySelectorAll("button.wk-btn[data-status]").forEach((b) => b.addEventListener("click", () => {
+          it.classList.add("busy"); setStatus(it.dataset.url, b.dataset.status);
+        }));
+      });
+      body.querySelectorAll(".wk-sum").forEach((a) => a.addEventListener("click", (e) => {
+        e.preventDefault(); body.querySelector(a.getAttribute("href"))?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }));
+    }
+    docs.addEventListener("show.bs.offcanvas", () => { showAll = false; changed = false; loadDocs(); });
+    docs.addEventListener("hidden.bs.offcanvas", () => { if (changed && location.pathname.startsWith("/reloc")) location.reload(); });
   }
 
   // ---------- 메모 ----------

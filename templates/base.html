@@ -165,7 +165,7 @@
 {% if current_user.is_authenticated and current_user.role == 'admin' %}
 {# ---------- 오른쪽 아래 떠 있는 버튼: 스크롤해도 따라다님 ---------- #}
 <div class="fab-stack">
-  <button type="button" class="fab" data-bs-toggle="offcanvas" data-bs-target="#docsPanel" title="바뀐 서류·절차와 곧 필요한 서류">
+  <button type="button" class="fab" data-bs-toggle="offcanvas" data-bs-target="#docsPanel" title="오늘의 업무와 필요한 서류">
     <i class="bi bi-file-earmark-text"></i><span class="fab-label">서류·절차</span>{% if nav_counts.get('changes') %}<span class="fab-count">{{ nav_counts.get('changes') }}</span>{% endif %}
   </button>
   <button type="button" class="fab fab-dark" data-bs-toggle="offcanvas" data-bs-target="#memoPanel" title="메모">
@@ -173,7 +173,7 @@
   </button>
 </div>
 <div class="offcanvas offcanvas-end side-panel" tabindex="-1" id="docsPanel" data-url="{{ url_for('admin.panel_docs') }}">
-  <div class="offcanvas-header"><h5 class="offcanvas-title"><i class="bi bi-file-earmark-text"></i> 서류·절차</h5><button type="button" class="btn-close" data-bs-dismiss="offcanvas"></button></div>
+  <div class="offcanvas-header"><h5 class="offcanvas-title"><i class="bi bi-list-check"></i> 오늘의 업무 · 필요 서류</h5><button type="button" class="btn-close" data-bs-dismiss="offcanvas"></button></div>
   <div class="offcanvas-body p-0" id="docsBody"><div class="p-4 text-center text-muted small">불러오는 중…</div></div>
 </div>
 <div class="offcanvas offcanvas-end side-panel" tabindex="-1" id="memoPanel" data-url="{{ url_for('admin.api_memos') }}">
