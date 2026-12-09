@@ -357,3 +357,22 @@ def seed_housing():
     finally:
         db.session.info.pop("skip_activity_log", None)
     return True
+
+
+def seed_housing_v3():
+    """EMP012(굴나라 압둘라에바): 기도실 요구사항 추가 · 충족 처리 (운영 DB 에 한 번)"""
+    from ..models import ActivityLog, HousingReq
+
+    if ActivityLog.query.filter_by(entity_type="system", action="housing_seed3").first():
+        return False
+    e = Employee.query.filter_by(emp_no="EMP012").first()
+    if e and not HousingReq.query.filter_by(employee_id=e.id, content="기도실").first():
+        admin = User.query.filter_by(login_id="admin").first()
+        db.session.add(HousingReq(employee_id=e.id, category="facility", content="기도실", must=True, status="ok",
+                                  memo="기도실로 쓸 방 1칸 확보 확인", payer="company",
+                                  checked_by=admin.id if admin else None, checked_at=datetime.now(),
+                                  created_by=admin.id if admin else None))
+    db.session.add(ActivityLog(entity_type="system", action="housing_seed3", source="system",
+                               description="EMP012 집 요구사항 '기도실' 추가·충족 처리"))
+    db.session.commit()
+    return True

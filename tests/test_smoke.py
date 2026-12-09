@@ -714,3 +714,12 @@ def test_dashboard_bands_phase_filter_and_grouped_people(app, client):
     assert 'class="cgroup"' in cards and "data-filter-target" in cards
     pk = client.get("/reloc/packages").get_data(as_text=True)
     assert "<optgroup" in pk
+
+
+def test_emp012_has_prayer_room_done(app):
+    from app.models import Employee, HousingReq
+
+    with app.app_context():
+        e = Employee.query.filter_by(emp_no="EMP012").first()
+        r = HousingReq.query.filter_by(employee_id=e.id, content="기도실").first()
+        assert r and r.status == "ok" and r.must and r.checked_at
