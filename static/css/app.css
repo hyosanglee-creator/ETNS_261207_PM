@@ -1005,3 +1005,39 @@ body { background: #fff; }
 .rpanel .form-control, .rpanel .form-select { font-size: .95rem; }
 .rpanel .rp-msg { font-size: .93rem; }
 .rpanel .btn-sm { font-size: .88rem; }
+
+/* ---------- v3.5: 기한 대시보드 가독성 (업무에 중요한 글자 키움) ---------- */
+/* 요약 카드 */
+.sum-card .lbl { font-size: .95rem; }
+.sum-card .num { font-size: 2.3rem; }
+.sum-card .hint { font-size: .82rem; }
+/* 오늘 알릴 기한 */
+.today-list .it { font-size: .98rem; padding: .55rem 0; }
+.today-list .it .text-muted.small { font-size: .88rem !important; }
+.today-list .it .pill, .board-wrap .bnext .pill { font-size: .9rem; padding: .2rem .65rem; }
+details.box > summary.box-h { font-size: 1.02rem; }
+/* 필터·단계 칩 */
+.ph-chips a { font-size: .92rem; padding: .35rem .9rem; }
+.board-tools .small, .board-tools .btn-sm { font-size: .9rem; }
+form .seg a { font-size: .9rem; }
+#boardSearch { font-size: .92rem; }
+/* 표 머리글·묶음 머리글 */
+.brow.head { font-size: .84rem; }
+.tl-axis span { font-size: .78rem; }
+.band-h { font-size: 1rem; padding: .55rem 1rem; top: 41px; }
+.band-h b { font-size: 1.02rem; }
+.band-n { font-size: .82rem; padding: .05rem .55rem; }
+.band-hint { font-size: .84rem; }
+/* 사람 줄 */
+.bname { font-size: 1.08rem; }
+.bname small { font-size: .86rem; margin-top: .1rem; }
+.phasebar-lbl { font-size: .84rem; }
+.bnext .t { font-size: .98rem; }
+.bnext .d { font-size: .86rem; color: #6f6a6b; }
+/* 촘촘히 보기도 같은 비율로 */
+.board-wrap.dense .bname small { font-size: .8rem; }
+.board-wrap.dense .phasebar-lbl { font-size: .8rem; }
+.board-wrap.dense .bnext .t { font-size: .9rem; max-width: 150px; }
+.board-wrap.dense .bnext .d .pill { font-size: .84rem; }
+.brow { grid-template-columns: minmax(190px, 1.15fr) 175px minmax(240px, 2.2fr) 215px; }
+@media (max-width: 991.98px) { .brow { grid-template-columns: 1fr auto; } }
