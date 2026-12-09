@@ -6,8 +6,8 @@
     <div class="card-body p-4">
       <div class="d-flex justify-content-between align-items-start mb-3">
         <div>
-          <div class="brand-word mb-1" style="font-size: 1.6rem">etners</div>
-          <div class="small text-muted">{{ _('외국인 임직원 생애주기 관리') }}</div>
+          <img src="{{ url_for('static', filename='img/etners-logo.png') }}" alt="etners" class="login-logo mb-2">
+          <div class="small text-muted">{{ _('외국인 임직원 릴로케이션 업무') }}</div>
           <h1 class="h4 fw-bold mb-0">
             {% if role == 'admin' %}<i class="bi bi-person-gear text-primary"></i> {{ _('관리자 로그인') }}
             {% else %}<i class="bi bi-person-badge text-primary"></i> {{ _('직원 로그인') }}{% endif %}

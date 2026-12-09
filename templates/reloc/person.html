@@ -1,0 +1,60 @@
+{% extends 'base.html' %}
+{% from 'reloc/_macros.html' import dday_pill with context %}
+{% block page_title %}③ 사람 카드 · {{ emp.name_ko }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><div class="eyebrow">Person card</div><h1>{{ emp.name_ko }} <span class="text-muted fw-normal fs-5">{{ emp.name_en or '' }}</span></h1>
+    <div class="sub">{{ emp.emp_no }} · {{ emp.nationality }} · {{ emp.visa_type }} · {{ emp.client.name if emp.client else '-' }} · {{ phase_label(emp.reloc_phase) }} 단계 · 안내 언어 {{ '한국어' if emp.language == 'ko' else 'English' }}{% if emp.contact_channel %} · 선호 연락 {{ CHANNELS.get(emp.contact_channel) }}{% endif %}</div></div>
+  <div class="ms-auto d-flex gap-2">
+    <a class="btn btn-sm btn-primary" href="{{ url_for('reloc.classify', emp_id=emp.id) }}"><i class="bi bi-clipboard-plus"></i> 기록 붙여넣기</a>
+    <a class="btn btn-sm btn-outline-dark" href="{{ url_for('reloc.index', emp=emp.id) }}"><i class="bi bi-calendar-check"></i> 기한 패널</a>
+    <a class="btn btn-sm btn-light" href="{{ url_for('reloc.handover', emp_id=emp.id) }}" target="_blank"><i class="bi bi-printer"></i></a>
+  </div>
+</div>
+<div class="row g-3">
+  <div class="col-lg-8">
+    {% if cautions %}
+    <div class="pin-box"><div class="ph"><i class="bi bi-pin-angle-fill"></i> 유의사항 (맨 위 고정)</div>
+      <ul>{% for n in cautions %}<li>{{ n.content }} <span class="small text-muted">· {{ REQUESTERS.get(n.requester, '') }} · {{ n.noted_on|d }}</span></li>{% endfor %}</ul></div>
+    {% endif %}
+    <form method="post" action="{{ url_for('reloc.note_add', emp_id=emp.id) }}" class="box mb-3">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="box-b">
+        <div class="d-flex flex-wrap gap-2">
+          <select name="note_type" class="form-select form-select-sm type-sel" style="width:auto">{% for k, v in NOTE_TYPES.items() %}<option value="{{ k }}" {{ 'selected' if k == 'history' }}>{{ v }}</option>{% endfor %}</select>
+          <select name="requester" class="form-select form-select-sm" style="width:auto">{% for k, v in REQUESTERS.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select>
+          <select name="channel" class="form-select form-select-sm" style="width:auto">{% for k, v in CHANNELS.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select>
+          <input type="date" name="noted_on" class="form-control form-control-sm" style="width:auto" value="{{ today.isoformat() }}">
+          <input type="date" name="due_date" class="form-control form-control-sm" style="width:auto" title="할 일 기한 (선택)">
+        </div>
+        <div class="d-flex gap-2 mt-2"><input name="content" class="form-control form-control-sm" placeholder="한 줄 기록 추가" required><button class="btn btn-sm btn-dark">추가</button></div>
+      </div>
+    </form>
+    <h2 class="h6">날짜순 기록</h2>
+    {% for n in notes %}
+    <div class="ncard {{ n.note_type }} {{ 'is-done' if n.status == 'done' }}">
+      <span class="ic"><i class="bi {{ NOTE_TYPE_ICONS[n.note_type] }}"></i></span>
+      <div class="flex-grow-1 min-w-0">
+        <div>{{ n.content }}</div>
+        <div class="meta">{{ n.noted_on|d }} · {{ NOTE_TYPES[n.note_type] }}{% if n.requester %} · {{ REQUESTERS.get(n.requester) }}{% endif %}{% if n.channel %} · {{ CHANNELS.get(n.channel) }}{% endif %}{% if n.due_date %} · 기한 {{ n.due_date|d }}{% endif %}{% if n.source == 'ai' %} · AI 분류{% endif %}
+          {% if n.note_type == 'request' %} · <b>{{ '반영 완료' if n.status == 'done' else '반영 전' }}</b>{% elif n.note_type == 'next' %} · <b>{{ '완료' if n.status == 'done' else '할 일' }}</b>{% endif %}</div>
+      </div>
+      <form method="post" action="{{ url_for('reloc.note_update', nid=n.id) }}" class="d-flex gap-1 align-items-start">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <select name="note_type" class="form-select form-select-sm py-0" onchange="this.form.submit()" title="분류 바꾸기">{% for k, v in NOTE_TYPES.items() %}<option value="{{ k }}" {{ 'selected' if k == n.note_type }}>{{ v }}</option>{% endfor %}</select>
+        {% if n.note_type != 'history' %}<button name="action" value="toggle" class="btn btn-sm btn-light" title="완료/되돌리기"><i class="bi bi-check2"></i></button>{% endif %}
+        <button name="action" value="delete" class="btn btn-sm btn-light text-danger" onclick="return confirm('이 기록을 삭제할까요?')"><i class="bi bi-trash"></i></button>
+      </form>
+    </div>
+    {% else %}<div class="empty">아직 기록이 없습니다. 통화·메일 메모를 붙여 넣어 보세요.</div>{% endfor %}
+  </div>
+  <div class="col-lg-4">
+    <div class="box mb-3"><div class="box-h"><i class="bi bi-alarm text-primary"></i> 다가오는 기한</div><div class="box-b">
+      {% for d in deadlines %}<div class="mini-note"><span class="dot {{ d.color }} mt-2"></span><span class="flex-grow-1">{{ d.rule.title }}<br><span class="small text-muted">{{ d.due|d }}</span></span>{{ dday_pill(d.days_left, d.color) }}</div>
+      {% else %}<div class="small text-muted">열린 기한이 없습니다.</div>{% endfor %}</div></div>
+    <div class="box"><div class="box-h"><i class="bi bi-send text-primary"></i> 보낸 안내</div><div class="box-b">
+      {% for s in sends %}<a class="mini-note text-reset" href="{{ url_for('reloc.send_detail', sid=s.id) }}"><span class="flex-grow-1">{{ s.title }}</span><span class="small text-muted">{{ s.sent_at|d }}</span></a>
+      {% else %}<div class="small text-muted">보낸 안내가 없습니다.</div>{% endfor %}</div></div>
+  </div>
+</div>
+{% endblock %}

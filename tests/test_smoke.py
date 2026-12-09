@@ -8,7 +8,7 @@ import pytest
 from app import create_app
 from app.extensions import db
 from app.models import (
-    ActivityLog, Case, ChecklistItem, ChecklistTemplate, Employee, ESRMSyncLog, Law, Situation, Task, User,
+    ActivityLog, Case, ChecklistItem, ChecklistTemplate, Employee, Law, Situation, Task, User,
 )
 from config import TestingConfig
 
@@ -16,7 +16,6 @@ from config import TestingConfig
 @pytest.fixture()
 def app(tmp_path):
     app = create_app(TestingConfig)
-    app.config["ESRM_MOCK_FAIL_RATE"] = 0.0
     app.config["UPLOAD_FOLDER"] = str(tmp_path)
     yield app
     with app.app_context():
@@ -35,38 +34,37 @@ def login(client, role="admin", login_id="admin", pw="1234"):
 
 def test_auth_and_permissions(client):
     assert client.get("/admin/dashboard").status_code == 302  # 미로그인 차단
-    assert client.get("/gantt/api/tasks").status_code in (302, 401)
+    assert client.get("/reloc/").status_code == 302
     r = login(client, "admin", "emp001")  # 직원 계정으로 관리자 로그인 시도
     assert r.status_code == 200 and "직원 로그인".encode() in r.data
     assert login(client, "employee", "emp001").status_code == 302
     assert client.get("/admin/dashboard").status_code == 403
     assert client.get("/admin/employees/2").status_code == 403
     assert client.get("/lifecycle/checklist/2").status_code == 403
-    assert client.get("/gantt/employee/2").status_code == 403
-    assert client.get("/gantt/employee/1").status_code == 200
-    tasks = client.get("/gantt/api/tasks?employee=2").get_json()
-    assert tasks and all(t["employee_id"] == 1 for t in tasks)  # 본인 업무만
-    assert client.patch("/gantt/api/tasks/1", json={"progress": 50}).status_code == 403
+    assert client.get("/reloc/").status_code == 403
+    assert client.get("/reloc/panel/2").status_code == 403
+    assert client.get("/gantt/").status_code == 404  # 간트차트는 피벗에서 삭제
     client.get("/logout")
     assert login(client, "employee", "admin").status_code == 200  # 관리자 계정은 직원 화면 불가
     assert login(client, "admin", "admin", "wrong").status_code == 200
 
 
 ADMIN_PAGES = [
-    "/admin/dashboard", "/admin/api/stage-counts", "/admin/employees", "/admin/employees?q=응우옌&sort=visa&dir=desc",
+    "/admin/api/stage-counts", "/admin/employees", "/admin/employees?q=응우옌&sort=visa&dir=desc",
     "/admin/employees?nationality=베트남&visa_type=E-9&stage=4&inactive=1", "/admin/employees/new",
     "/admin/employees/1", "/admin/employees/1/edit", "/admin/employees/export", "/admin/employees/import",
     "/admin/employees/import/template", "/admin/logs", "/admin/logs?source=esrm&start=2020-01-01",
     "/admin/logs/export", "/admin/inquiries", "/admin/inquiries?status=all",
     "/lifecycle/board", "/lifecycle/stages", "/lifecycle/templates", "/lifecycle/templates?review=1",
     "/lifecycle/templates/new", "/lifecycle/templates/1/edit", "/lifecycle/checklist/1",
-    "/gantt/", "/gantt/employee/1", "/gantt/api/tasks", "/gantt/api/tasks?department=생산1팀&start=2020-01-01&end=2035-01-01",
+    "/reloc/", "/reloc/?f=today", "/reloc/?f=week", "/reloc/?f=overdue", "/reloc/?f=confirm", "/reloc/?scope=all&q=응우옌",
+    "/reloc/panel/1", "/reloc/packages", "/reloc/packages?status=pending", "/reloc/package/1", "/reloc/package/1?t=HOSPITAL&lang=both",
+    "/reloc/templates", "/reloc/agencies", "/reloc/cards", "/reloc/person/1", "/reloc/person/1/classify", "/reloc/client/1",
+    "/reloc/handover", "/reloc/handover/1", "/reloc/import", "/reloc/export.xlsx", "/reloc/today.txt",
     "/cases/", "/cases/?q=이탈 신고", "/cases/?situation_type=ABSCOND&visa=E-9", "/cases/new", "/cases/1",
     "/cases/1/edit", "/cases/api/similar?type=VISA_EXPIRY&visa=E-9", "/laws", "/laws/new", "/laws/1",
     "/laws/1/edit", "/laws/review", "/playbooks", "/playbooks/new", "/playbooks/1/edit", "/situations",
-    "/situations/new", "/situations/1", "/esrm/", "/esrm/?status=failed", "/password",
-    "/admin/overview", "/admin/dashboard?scope=all", "/admin/dashboard?scope=mine&emp=3&stage=1",
-    "/admin/dashboard/employee/1", "/admin/dashboard/employee/1?stage=6", "/lifecycle/",
+    "/situations/new", "/situations/1", "/password", "/lifecycle/",
     "/cases/?view=keyword", "/cases/?view=period&kw=이탈", "/cases/?view=keyword&q=연장",
     "/laws?view=keyword", "/laws?view=period&kw=비자", "/admin/notifications", "/admin/notifications?kind=law",
 ]
@@ -158,48 +156,6 @@ def test_employee_crud_and_stage_flow(app, client):
         emp = db.session.get(Employee, emp_id)
         assert not emp.is_active and not emp.user.is_active
     assert login(client, "employee", "emp014").status_code == 200  # 로그인 차단
-
-
-def test_gantt_checklist_sync(app, client):
-    login(client)
-    with app.app_context():
-        task = Task.query.filter(Task.checklist_item_id.isnot(None), Task.progress < 100).first()
-        tid, iid = task.id, task.checklist_item_id
-        new_end = (task.end_date + timedelta(days=5)).isoformat()
-        new_start = (task.start_date + timedelta(days=5)).isoformat()
-    r = client.patch(f"/gantt/api/tasks/{tid}", json={"start": new_start, "end": new_end})
-    assert r.status_code == 200 and r.get_json()["ok"]
-    r = client.patch(f"/gantt/api/tasks/{tid}", json={"progress": 100})
-    with app.app_context():
-        item = db.session.get(ChecklistItem, iid)
-        assert item.due_date.isoformat() == new_end and item.status == "done"
-        assert ActivityLog.query.filter_by(entity_type="task", entity_id=tid, field_name="end_date").count() == 1
-    r = client.patch(f"/gantt/api/tasks/{tid}", json={"start": "2030-01-10", "end": "2030-01-01"})
-    assert r.status_code == 400
-    r = client.post("/gantt/tasks/new", data={"employee_id": 1, "name": "추가 업무", "start_date": "2026-12-01",
-                                              "end_date": "2026-12-05"})
-    assert r.status_code == 302
-
-
-def test_esrm_sync(app, client):
-    login(client)
-    r = client.post("/esrm/sync", follow_redirects=True)
-    assert r.status_code == 200
-    with app.app_context():
-        assert ESRMSyncLog.query.filter_by(trigger="manual").count() >= 1
-        assert Employee.query.filter_by(emp_no="EMP010").first().esrm_id  # 미등록 직원 등록
-    # 실패 → 재시도
-    app.config["ESRM_MOCK_FAIL_RATE"] = 1.0
-    with app.app_context():
-        from app.esrm.service import push_entity
-
-        assert push_entity("employee", 1, "auto") is False
-        log_id = ESRMSyncLog.query.filter_by(status="failed", resolved=False, entity_id=1).first().id
-    app.config["ESRM_MOCK_FAIL_RATE"] = 0.0
-    client.post(f"/esrm/retry/{log_id}")
-    with app.app_context():
-        assert db.session.get(ESRMSyncLog, log_id).resolved
-    assert client.post("/esrm/api/sync").get_json()["ok"]
 
 
 def test_cases_and_laws(app, client):
@@ -299,16 +255,13 @@ def test_priority_and_visa_rule(app, client):
         assert it.priority_level is None
         normal = ChecklistItem(employee=emp, title="일반 업무", due_date=date.today() + timedelta(days=30))
         assert normal.priority_level == "normal"
-    login(client)
-    html = client.get("/admin/dashboard/employee/1").get_data(as_text=True)
-    assert "pr-urgent" in html and "D-" in html and "비자 처리 기준" in html
 
 
 def test_notifications_flow(app, client):
     from app.models import Notification, NotificationRead
 
     login(client)
-    html = client.get("/admin/dashboard").get_data(as_text=True)
+    html = client.get("/reloc/").get_data(as_text=True)
     assert 'id="notifPopup"' in html  # 샘플 알림 → 팝업
     with app.app_context():
         before = Notification.query.count()
@@ -326,7 +279,7 @@ def test_notifications_flow(app, client):
     assert client.post("/admin/notifications/read", json={"all": True}).get_json()["ok"]
     with app.app_context():
         assert NotificationRead.query.count() == Notification.query.count()
-    assert 'id="notifPopup"' not in client.get("/admin/dashboard").get_data(as_text=True)
+    assert 'id="notifPopup"' not in client.get("/reloc/").get_data(as_text=True)
 
 
 def test_grouping_and_related_changes(app, client):
@@ -344,12 +297,6 @@ def test_grouping_and_related_changes(app, client):
     html = client.get("/cases/?view=period").get_data(as_text=True)
     assert "하반기" in html or "상반기" in html
     assert "#이탈" in client.get("/cases/?view=keyword").get_data(as_text=True)
-    found = False
-    for emp_id in range(1, 14):
-        if "change-pill" in client.get(f"/admin/dashboard/employee/{emp_id}").get_data(as_text=True):
-            found = True
-            break
-    assert found
 
 
 def test_dashboard_checklist_toggle(app, client):
@@ -360,20 +307,15 @@ def test_dashboard_checklist_toggle(app, client):
         iid = item.id
     r = client.patch(f"/lifecycle/api/checklist/{iid}/status", json={"status": "done"})
     assert r.get_json()["ok"]
-    html = client.get("/admin/dashboard/employee/2").get_data(as_text=True)
-    assert "bi-check-circle-fill" in html
+    with app.app_context():
+        assert db.session.get(ChecklistItem, iid).status == "done"
 
 
 def test_inbox_docs_panel_and_memos(app, client):
     login(client, "admin", "manager1")
-    html = client.get("/admin/dashboard").get_data(as_text=True)
-    assert 'id="pboard"' in html and 'class="pc-stages"' in html  # 기본 화면 = 직원별 대시보드 (가로 카드)
-    assert 'id="inbox"' in client.get("/admin/dashboard?view=tasks").get_data(as_text=True)
+    html = client.get("/reloc/").get_data(as_text=True)
+    assert 'class="sum-cards"' in html and 'id="relocPanel"' in html  # 기본 화면 = 기한 대시보드
     assert 'id="docsPanel"' in html and 'id="memoPanel"' in html  # 떠 있는 버튼·패널
-    for f in ("urgent", "overdue", "visa", "week"):
-        assert client.get(f"/admin/dashboard?f={f}").status_code == 200
-        assert client.get(f"/admin/dashboard?view=tasks&f={f}").status_code == 200
-    assert 'class="journey' in client.get("/admin/dashboard?view=people&emp=1").get_data(as_text=True)
     panel = client.get("/admin/panel/docs").get_data(as_text=True)
     assert "바뀐 서류·절차" in panel and "출입국관리법 제25조" in panel and "통합신청서" in panel
     assert client.get("/admin/panel/docs?emp=1").status_code == 200
@@ -406,12 +348,11 @@ def test_clients_notes_costs_and_contacts(app, client):
         emp_id, emp_name = emp.id, emp.name_ko
         assert Employee.query.filter(Employee.client_id.is_(None)).count() == 0
     for url in ["/clients/", f"/clients/{cid}", f"/clients/{cid}?kind=housing", f"/clients/{cid}/edit", "/clients/new",
-                "/admin/dashboard?view=board", "/admin/dashboard?view=people", "/admin/dashboard?view=tasks",
-                f"/admin/dashboard?client={cid}", "/admin/dashboard?client=none", f"/admin/employees?client={cid}",
+                f"/reloc/?client={cid}", f"/reloc/client/{cid}", f"/admin/employees?client={cid}",
                 f"/admin/inquiries?emp={emp_id}"]:
         assert client.get(url).status_code == 200, url
-    board = client.get("/admin/dashboard?view=board&scope=all").get_data(as_text=True)
-    assert "한빛정밀" in board and "client-alert" in board and "tel:" in board
+    board = client.get("/reloc/?scope=all").get_data(as_text=True)
+    assert "한빛정밀" in board
     # 항목 추가 → 비용 표시 → 내용·비용 수정
     r = client.post(f"/clients/{cid}/notes", data={"kind": "housing", "importance": "high", "title": "숙소 도배",
                                                    "content": "3호실", "cost": "1,234,000"}, follow_redirects=True)
@@ -477,17 +418,15 @@ def test_inbound_outbound_split(app, client):
     html = client.get("/admin/employees").get_data(as_text=True)
     assert "응우옌" in html or "Nguyen" in html
     assert "OUT001" not in html
-    assert "OUT001" not in client.get("/admin/dashboard?view=people").get_data(as_text=True)
+    assert "OUT001" not in client.get("/reloc/?scope=all").get_data(as_text=True)
     # Outbound 로 전환
     assert client.get("/direction/outbound", headers={"Referer": "/admin/employees"}).status_code == 302
     html = client.get("/admin/employees").get_data(as_text=True)
     assert "OUT001" in html and "OUT007" in html and "EMP001" not in html
     assert "table-country-row" in html and "베트남" in html  # 파견 국가 → 고객사 묶음
-    dash = client.get("/admin/dashboard?view=people").get_data(as_text=True)
-    assert "country-head" in dash and "김민준" in dash
-    assert client.get("/admin/dashboard").status_code == 200
+    assert "OUT001" not in client.get("/reloc/?scope=all").get_data(as_text=True)  # 릴로케이션은 인바운드만
     for url in ["/admin/employees?country=미국", "/lifecycle/board", "/lifecycle/stages", "/lifecycle/templates",
-                "/gantt/", "/gantt/api/tasks", "/clients/", "/admin/inquiries", "/admin/logs", "/admin/overview",
+                "/clients/", "/admin/inquiries", "/admin/logs",
                 "/admin/employees/export", "/admin/employees/new"]:
         assert client.get(url).status_code == 200, url
     assert "박지훈" in client.get("/admin/employees?country=미국").get_data(as_text=True)
@@ -520,3 +459,169 @@ def test_inbound_outbound_split(app, client):
     assert "OUT_PREP" not in client.get("/lifecycle/stages").get_data(as_text=True)
     with app.app_context():
         assert LifecycleStage.query.filter_by(direction="outbound").execution_options(all_directions=True).count() == 6
+
+
+# ===================================================================== 릴로케이션 피벗 (① 기한 · ② 안내 묶음 · ③ 기록 카드)
+def test_reloc_rules_are_deterministic():
+    from types import SimpleNamespace
+
+    from app.reloc.rules import RULES_BY_CODE, add_months, status_color
+
+    assert add_months(date(2026, 1, 31), 1) == date(2026, 2, 28)  # 말일 보정
+    assert add_months(date(2026, 3, 15), -4) == date(2025, 11, 15)
+    emp = SimpleNamespace(client=SimpleNamespace(visa_notice_days=60))
+    r = RULES_BY_CODE
+    assert r["ARC_REGISTER"].calc(date(2026, 1, 1), emp) == date(2026, 4, 1)  # 입국 + 90일
+    assert r["ADDRESS_REPORT"].calc(date(2026, 1, 1), emp) == date(2026, 1, 16)  # 이사 + 15일
+    assert r["VISA_APPLY"].calc(date(2026, 1, 10), emp) == date(2026, 4, 10)  # 인정서 3개월
+    assert r["STAY_EXTEND"].calc(date(2026, 6, 30), emp) == date(2026, 5, 28)  # 만료 33일 전
+    assert r["STAY_EXTEND"].opens(date(2026, 6, 30)) == date(2026, 2, 28)  # 4개월 전부터 신청
+    assert r["CLIENT_VISA_NOTICE"].calc(date(2026, 6, 30), emp) == date(2026, 5, 1)
+    assert [status_color(d) for d in (-1, 0, 7, 8, 30, 31)] == ["red", "red", "red", "orange", "orange", "green"]
+    assert status_color(-5, done=True) == "gray"
+
+
+def test_reloc_dashboard_confirm_done_and_advance(app, client):
+    from app.models import DeadlineCheck, Notification
+    from app.reloc import engine
+
+    login(client)
+    html = client.get("/reloc/?scope=all").get_data(as_text=True)
+    assert "오늘 처리할 기한" in html and "sum-card" in html and "phasebar" in html
+    with app.app_context():
+        emp = Employee.query.filter_by(emp_no="EMP002").first()
+        assert emp.reloc_phase == "ARRIVAL"
+        eid = emp.id
+        assert Notification.query.filter_by(kind="deadline").count() > 0  # 120·60·30·7일 전 알림
+        n = Notification.query.count()
+    client.get("/reloc/")
+    with app.app_context():
+        assert Notification.query.count() == n  # 같은 알림은 한 번만
+    h = {"X-Requested-With": "fetch"}
+    panel = client.post(f"/reloc/emp/{eid}/deadline/ARC_REGISTER", data={"status": "confirmed"}, headers=h).get_data(as_text=True)
+    assert "날짜와 근거를 확인했습니다" in panel and "출입국관리법 제31조" in panel
+    panel = client.post(f"/reloc/emp/{eid}/deadline/ARC_REGISTER", data={"status": "done"}, headers=h).get_data(as_text=True)
+    assert "단계를 열었습니다" in panel
+    with app.app_context():
+        emp = db.session.get(Employee, eid)
+        assert emp.reloc_phase == "SETTLE"  # 현재 단계 일을 모두 마치면 다음 단계
+        chk = DeadlineCheck.query.filter_by(employee_id=eid, rule_code="ARC_REGISTER").first()
+        assert chk.status == "done" and chk.confirmed_by and chk.done_by
+    # 기준일 변경 → 기한 재계산 (새 기한은 다시 초안)
+    client.post(f"/reloc/emp/{eid}/dates", data={"entry_date": (date.today() - timedelta(days=10)).isoformat()}, headers=h)
+    with app.app_context():
+        emp = db.session.get(Employee, eid)
+        d = next(x for x in engine.deadlines_for(emp) if x.code == "ARC_REGISTER")
+        assert d.due == date.today() + timedelta(days=80) and d.status == "draft"
+    assert client.post(f"/reloc/emp/{eid}/deadline/NOPE", data={"status": "done"}).status_code == 404
+
+
+def test_reloc_package_send_and_doc_review(app, client):
+    from app.models import PackageSend, PersonNote
+
+    login(client)
+    with app.app_context():
+        emp = Employee.query.filter_by(emp_no="EMP004").first()  # 영어 메일 선호
+        eid = emp.id
+    html = client.get(f"/reloc/package/{eid}?t=ARC").get_data(as_text=True)
+    assert "HiKorea" in html and "Original passport" in html  # 언어 선호 → 영어 안내
+    assert "출입국" in html or "Immigration" in html
+    html = client.get(f"/reloc/package/{eid}?t=HOSPITAL&lang=ko").get_data(as_text=True)
+    assert "119" in html and "1345" in html
+    # 확인 체크 없으면 기록하지 않음
+    client.post(f"/reloc/package/{eid}/send", data={"template": "ARC", "body": "x", "docs": ["여권"]})
+    with app.app_context():
+        assert PackageSend.query.count() == 0
+    r = client.post(f"/reloc/package/{eid}/send", data={"template": "ARC", "lang": "en", "recipient": "a@example.com",
+                                                        "body": "hello", "docs": ["Passport", "Photo"], "confirm": "1"})
+    assert r.status_code == 302
+    with app.app_context():
+        sid = PackageSend.query.first().id
+    client.post(f"/reloc/sends/{sid}/doc/0", data={"status": "rework", "reason": ""})  # 사유 없으면 거절
+    with app.app_context():
+        assert db.session.get(PackageSend, sid).doc_counts["pending"] == 2
+    client.post(f"/reloc/sends/{sid}/doc/0", data={"status": "rework", "reason": "영문 이름 철자 다름", "checks": ["이름 표기"]})
+    client.post(f"/reloc/sends/{sid}/doc/1", data={"status": "ok"})
+    with app.app_context():
+        s = db.session.get(PackageSend, sid)
+        assert s.doc_counts == {"pending": 0, "ok": 1, "rework": 1} and s.status == "sent"
+        assert PersonNote.query.filter(PersonNote.content.like("서류 보완 요청%")).count() == 1
+    client.post(f"/reloc/sends/{sid}/doc/0", data={"status": "ok"})
+    with app.app_context():
+        assert db.session.get(PackageSend, sid).status == "closed"
+
+
+def test_reloc_record_classify_and_preferences(app, client):
+    from app.models import PersonNote
+    from app.reloc.records import classify_rule, detect_preferences
+
+    text = "오늘 통화함. 오전에는 통화가 어렵고 영어 메일이 편하다고 함. 배우자 비자도 같이 알아봐 달라고 요청. 다음 주까지 재직증명서 보내기."
+    rows = classify_rule(text)
+    assert [r["note_type"] for r in rows] == ["history", "caution", "request", "next"]
+    assert rows[2]["requester"] == "family" and rows[3]["due_date"] == date.today() + timedelta(days=7)
+    assert detect_preferences(text) == {"language": "en", "contact_channel": "email"}
+    login(client)
+    with app.app_context():
+        emp = Employee.query.filter_by(emp_no="EMP006").first()
+        eid = emp.id
+        assert emp.language == "ko"
+    html = client.post(f"/reloc/person/{eid}/classify", data={"text": text}).get_data(as_text=True)
+    assert "분류 초안 4건" in html and "규칙(키워드) 분류" in html
+    data = {"step": "save", "count": "2", "method": "rule", "keep_0": "1", "type_0": "caution", "content_0": "영어 메일 선호",
+            "req_0": "self", "type_1": "history", "content_1": "저장 안 함", "apply_language": "en", "apply_channel": "email"}
+    client.post(f"/reloc/person/{eid}/classify", data=data)
+    with app.app_context():
+        emp = db.session.get(Employee, eid)
+        assert emp.language == "en" and emp.contact_channel == "email"  # ③ → ② 자동 반영
+        assert PersonNote.query.filter_by(employee_id=eid, content="영어 메일 선호").count() == 1
+        assert PersonNote.query.filter_by(employee_id=eid, content="저장 안 함").count() == 0
+    assert "영어 메일 선호" in client.get(f"/reloc/panel/{eid}").get_data(as_text=True)  # 패널 맨 위 고정
+    assert "English" in client.get(f"/reloc/package/{eid}?t=ADDRESS").get_data(as_text=True)
+    assert "영어 메일 선호" in client.get(f"/reloc/handover/{eid}").get_data(as_text=True)
+
+
+def test_reloc_excel_roundtrip(app, client):
+    from openpyxl import load_workbook
+
+    login(client)
+    data = client.get("/reloc/export.xlsx").data
+    wb = load_workbook(io.BytesIO(data))
+    assert wb.sheetnames == ["기준일", "기한", "기록 카드"]
+    ws = wb.active
+    no = ws.cell(row=2, column=1).value
+    ws.cell(row=2, column=12).value = "2031-01-31"  # 여권 만료일
+    ws.append(["EMP999"])  # 없는 사번
+    ws.append([no])  # 중복
+    ws.cell(row=3, column=6).value = "날짜아님"
+    buf = io.BytesIO()
+    wb.save(buf)
+    html = client.post("/reloc/import", data={"file": (io.BytesIO(buf.getvalue()), "t.xlsx")},
+                       content_type="multipart/form-data").get_data(as_text=True)
+    assert "등록되지 않은 사번" in html and "중복" in html and "날짜 형식 오류" in html
+    m = re.search(r'name="payload" value="([^"]*)"', html)
+    import html as h
+
+    client.post("/reloc/import", data={"step": "apply", "payload": h.unescape(m.group(1))})
+    with app.app_context():
+        assert Employee.query.filter_by(emp_no=no).first().passport_expiry == date(2031, 1, 31)
+    r = client.post("/reloc/import", data={"file": (io.BytesIO(b"a,b\n1,2"), "x.csv")}, content_type="multipart/form-data")
+    assert "사번" in r.get_data(as_text=True)
+
+
+def test_reloc_client_card_feeds_deadlines(app, client):
+    from app.models import Client
+    from app.reloc import engine
+
+    login(client)
+    with app.app_context():
+        c = Client.query.filter_by(name="대성로지스").first()
+        cid = c.id
+        emp = c.employees[0]
+        eid = emp.id
+        assert not any(d.code == "CLIENT_VISA_NOTICE" for d in engine.deadlines_for(emp))
+    client.post(f"/reloc/client/{cid}", data={"visa_notice_days": "45", "housing_limit": "450000", "cost_policy": "실비"})
+    with app.app_context():
+        emp = db.session.get(Employee, eid)
+        d = next(d for d in engine.deadlines_for(emp) if d.code == "CLIENT_VISA_NOTICE")
+        assert d.due == emp.visa_expiry - timedelta(days=45)
+    assert "450,000원" in client.get(f"/reloc/package/{eid}?t=HOUSING&lang=ko").get_data(as_text=True)

@@ -120,7 +120,7 @@ def upload(item_id):
 @bp.route("/schedule")
 @employee_required
 def schedule():
-    return redirect(url_for("gantt.employee_gantt", emp_id=current_user.employee_id))
+    return redirect(url_for("employee.checklist"))
 
 
 @bp.route("/inquiries", methods=["GET", "POST"])

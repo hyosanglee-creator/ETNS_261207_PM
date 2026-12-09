@@ -1,0 +1,36 @@
+{% extends 'base.html' %}
+{% block page_title %}② 상황별 템플릿{% endblock %}
+{% block content %}
+<div class="page-head"><div><div class="eyebrow">Templates</div><h1>상황별 패키지 템플릿</h1>
+  <div class="sub">예전 체크리스트·플레이북·사례를 상황별 안내 묶음 하나로 합쳤습니다. 자리 표시자: {name} {name_en} {deadline} {office} {office_en} {client} {housing_limit} {manager}</div></div></div>
+{% include 'reloc/_pkg_nav.html' %}
+<div class="row g-3">
+  <div class="col-lg-3">
+    <div class="d-flex flex-column gap-1">
+      {% for t in tpls %}<a class="tpl-card {{ 'on' if t.id == sel }}" href="{{ url_for('reloc.templates', t=t.id) }}"><i class="bi {{ t.icon }}"></i> {{ t.title }}</a>{% endfor %}
+    </div>
+  </div>
+  <div class="col-lg-9">
+    {% for t in tpls if t.id == sel %}
+    <form method="post" class="box">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="id" value="{{ t.id }}">
+      <div class="box-h"><i class="bi {{ t.icon }} text-primary"></i> {{ t.title }} <span class="text-muted small fw-normal">({{ t.code }})</span></div>
+      <div class="box-b">
+        <div class="row g-2">
+          <div class="col-md-6"><label class="form-label small">이름</label><input name="title" class="form-control" value="{{ t.title }}"></div>
+          <div class="col-md-6"><label class="form-label small">영문 이름</label><input name="title_en" class="form-control" value="{{ t.title_en or '' }}"></div>
+          <div class="col-12"><label class="form-label small">서류 체크리스트 (한 줄에 하나, <code>한국어 | English</code>)</label>
+            <textarea name="docs" class="form-control" rows="6">{% for d in t.docs %}{{ d.ko }} | {{ d.en }}
+{% endfor %}</textarea></div>
+          <div class="col-md-6"><label class="form-label small">한국어 안내문</label><textarea name="guide_ko" class="form-control" rows="9">{{ t.guide_ko or '' }}</textarea></div>
+          <div class="col-md-6"><label class="form-label small">English guide</label><textarea name="guide_en" class="form-control" rows="9">{{ t.guide_en or '' }}</textarea></div>
+        </div>
+        <div class="small text-muted mt-2">묶는 기관: {% for k in t.agency_kinds %}<span class="pill c-gray">{{ AGENCY_KINDS.get(k, k) }}</span> {% else %}없음{% endfor %}
+          · 관련 기한: {% for c in t.rule_codes %}<span class="pill c-orange">{{ rules[c].title if c in rules else c }}</span> {% else %}없음{% endfor %}</div>
+        <button class="btn btn-primary btn-sm mt-3"><i class="bi bi-save"></i> 저장</button>
+      </div>
+    </form>
+    {% endfor %}
+  </div>
+</div>
+{% endblock %}

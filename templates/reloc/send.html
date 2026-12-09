@@ -1,0 +1,40 @@
+{% extends 'base.html' %}
+{% block page_title %}② 보낸 안내 · 서류 대조{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><div class="eyebrow">Send log</div><h1>{{ send.title }}</h1>
+    <div class="sub">{{ send.sent_at|dt }} · {{ send.sender.display_name if send.sender else '' }} 확인·발송 · 받는 사람 {{ send.recipient or '-' }}</div></div>
+  <a class="btn btn-sm btn-light ms-auto" href="{{ url_for('reloc.index', emp=send.employee_id) }}"><i class="bi bi-arrow-left"></i> {{ send.employee.name_ko }} 패널</a>
+</div>
+{% include 'reloc/_pkg_nav.html' %}
+<div class="row g-3">
+  <div class="col-lg-7">
+    <div class="box"><div class="box-h"><i class="bi bi-file-earmark-check text-primary"></i> 돌아온 서류 원본 대조</div>
+      <div class="box-b">
+        {% for d in send.docs %}
+        <form method="post" action="{{ url_for('reloc.doc_review', sid=send.id, idx=loop.index0) }}" class="doc-row flex-wrap">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <div class="flex-grow-1 min-w-0"><b>{{ d.name }}</b>
+            <span class="pill {{ {'pending': 'c-orange', 'ok': 'c-green', 'rework': 'c-red'}[d.status] }}">{{ DOC_REVIEW_STATUS[d.status] }}</span>
+            {% if d.reason %}<div class="small text-danger">사유: {{ d.reason }}</div>{% endif %}
+            {% if d.checked_by %}<div class="small text-muted">{{ d.checked_by }} · {{ d.checked_at }}{% if d.checks %} · 확인: {{ d.checks|join(', ') }}{% endif %}</div>{% endif %}
+            <div class="d-flex flex-wrap gap-2 small mt-1">
+              {% for c in DOC_CHECKS %}<label><input type="checkbox" class="form-check-input" name="checks" value="{{ c }}" {{ 'checked' if c in (d.checks or []) }}> {{ c }}</label>{% endfor %}
+            </div>
+          </div>
+          <div class="d-flex gap-1 align-items-center">
+            <input name="reason" class="form-control form-control-sm" style="width:160px" placeholder="보완 사유">
+            <button name="status" value="rework" class="btn btn-sm btn-outline-danger">보완 요청</button>
+            <button name="status" value="ok" class="btn btn-sm btn-primary">확인 완료</button>
+          </div>
+        </form>
+        {% else %}<div class="text-muted small">돌려받을 서류가 없습니다.</div>{% endfor %}
+      </div></div>
+  </div>
+  <div class="col-lg-5">
+    <div class="box"><div class="box-h"><i class="bi bi-envelope-open text-primary"></i> 보낸 내용 <button class="btn btn-sm btn-light ms-auto" data-copy="#sentBody"><i class="bi bi-clipboard"></i> 복사</button></div>
+      <div class="box-b"><div class="small fw-bold mb-1">{{ send.subject }}</div><pre id="sentBody" class="small mb-0" style="white-space: pre-wrap; font-family: inherit">{{ send.body }}</pre></div></div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/reloc.js') }}"></script>{% endblock %}

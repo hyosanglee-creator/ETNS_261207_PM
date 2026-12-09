@@ -1,11 +1,8 @@
 {% set ep = request.endpoint or '' %}
 {% set v = view if view is defined else '' %}
 <div class="subnav">
-  <a class="{{ 'on' if ep == 'admin.dashboard' and v == 'board' }}" href="{{ url_for('admin.dashboard') }}"><i class="bi bi-grid-1x2"></i> 직원별 대시보드</a>
-  <a class="{{ 'on' if ep == 'admin.dashboard' and v == 'tasks' }}" href="{{ url_for('admin.dashboard', view='tasks') }}"><i class="bi bi-check2-square"></i> 할 일</a>
-  <a class="{{ 'on' if ep == 'admin.dashboard' and v == 'people' }}" href="{{ url_for('admin.dashboard', view='people') }}"><i class="bi bi-person-lines-fill"></i> 생애주기 상세</a>
+  <a href="{{ url_for('reloc.index') }}"><i class="bi bi-calendar-check"></i> 릴로케이션 대시보드</a>
   <a class="{{ 'on' if ep == 'lifecycle.board' }}" href="{{ url_for('lifecycle.board') }}"><i class="bi bi-kanban"></i> 단계 보드</a>
-  <a class="{{ 'on' if ep == 'admin.overview' }}" href="{{ url_for('admin.overview') }}"><i class="bi bi-bar-chart"></i> 전체 현황</a>
   <div class="dropdown ms-auto">
     <a href="#" class="{{ 'on' if ep in ['lifecycle.stages', 'lifecycle.templates', 'lifecycle.template_form'] }}" data-bs-toggle="dropdown"><i class="bi bi-gear"></i> 설정</a>
     <ul class="dropdown-menu dropdown-menu-end">

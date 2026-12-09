@@ -1,0 +1,13 @@
+{% macro dday_pill(days, color) -%}
+<span class="pill c-{{ color }}">{% if days is none %}-{% elif days < 0 %}{{ -days }}일 지남{% elif days == 0 %}오늘{% else %}D-{{ days }}{% endif %}</span>
+{%- endmacro %}
+
+{% macro status_chip(status) -%}
+{% set m = {'draft': '초안', 'confirmed': '확인 완료', 'done': '처리 완료', 'missing': '기준일 없음'} %}
+<span class="st-chip {{ status }}">{{ m.get(status, status) }}</span>
+{%- endmacro %}
+
+{% macro phase_steps(cur) -%}
+{% set ns = namespace(past=true) %}
+<div class="phasebar">{% for code in RELOC_PHASE_CODES %}{% if code == cur %}{% set ns.past = false %}<span class="cur"></span>{% else %}<span class="{{ 'past' if ns.past }}"></span>{% endif %}{% endfor %}</div>
+{%- endmacro %}

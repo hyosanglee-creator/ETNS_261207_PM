@@ -157,6 +157,10 @@ class Client(TimestampMixin, db.Model):
     contract_file_name = db.Column(db.String(300))
     memo = db.Column(db.Text)
     is_active = db.Column(db.Boolean, default=True, nullable=False)
+    # ---- 고객사 요건 카드 ----
+    visa_notice_days = db.Column(db.Integer)  # 체류 만료 N일 전까지 고객사에 통보 (계약 정책)
+    housing_limit = db.Column(db.Integer)  # 1인 월 주택 지원 한도(원)
+    cost_policy = db.Column(db.Text)  # 비용 정책 (정산 방식·승인 절차 등)
 
     employees = db.relationship("Employee", back_populates="client", order_by="Employee.name_ko")
     notes = db.relationship("ClientNote", back_populates="client", cascade="all, delete-orphan",
@@ -261,6 +265,16 @@ class Employee(TimestampMixin, db.Model):
     chat_type = db.Column(db.String(20))  # CHAT_TYPES 키. 비우면 앱 안의 문의 화면으로 연결
     chat_id = db.Column(db.String(200))  # 메신저 아이디·번호·오픈채팅 주소 (비우면 전화번호 사용)
     is_active = db.Column(db.Boolean, default=True, nullable=False)
+    # ---- 릴로케이션 기준일 (D-day 엔진 입력) ----
+    ccvi_issue_date = db.Column(db.Date)  # 사증발급인정서 발급일
+    visa_issue_date = db.Column(db.Date)  # 사증(비자) 발급일
+    planned_entry_date = db.Column(db.Date)  # 입국 예정일
+    passport_expiry = db.Column(db.Date)  # 여권 만료일
+    move_date = db.Column(db.Date)  # 이사일(새 체류지 전입일)
+    lease_end = db.Column(db.Date)  # 임대차 만료일
+    planned_departure_date = db.Column(db.Date)  # 출국 예정일
+    reloc_phase = db.Column(db.String(10))  # PRE / ARRIVAL / SETTLE / EMPLOY / EXIT
+    contact_channel = db.Column(db.String(10))  # email / phone / chat (선호 연락 수단)
 
     client = db.relationship("Client", back_populates="employees")
     stage = db.relationship("LifecycleStage")
@@ -606,6 +620,7 @@ class Notification(db.Model):
     link = db.Column(db.String(300))
     ref_type = db.Column(db.String(20))
     ref_id = db.Column(db.Integer)
+    dedupe_key = db.Column(db.String(200), index=True)  # 같은 알림을 두 번 만들지 않기 위한 키 (기한 알림)
     created_at = db.Column(db.DateTime, default=datetime.now, index=True)
 
 
@@ -632,3 +647,142 @@ class Memo(TimestampMixin, db.Model):
         return {"id": self.id, "content": self.content, "pinned": self.pinned, "done": self.done,
                 "employee_id": self.employee_id, "employee": self.employee.name_ko if self.employee else None,
                 "updated_at": self.updated_at.strftime("%Y-%m-%d %H:%M")}
+
+
+# =====================================================================
+# 릴로케이션 핵심 서비스 3개
+#   ① D-day 엔진  → DeadlineCheck (기한 확인·처리 기록. 기한 자체는 app/reloc/rules.py 규칙으로 계산)
+#   ② 전달 패키지 → PackageTemplate, Agency, PackageSend
+#   ③ 기록 카드   → PersonNote (+ Client 의 요건 칸)
+# =====================================================================
+RELOC_PHASES = [
+    ("PRE", "입국 전", "Pre-arrival"),
+    ("ARRIVAL", "입국·등록", "Arrival & registration"),
+    ("SETTLE", "정착", "Settling in"),
+    ("EMPLOY", "재직", "Employment"),
+    ("EXIT", "출국", "Departure"),
+]
+RELOC_PHASE_CODES = [p[0] for p in RELOC_PHASES]
+RELOC_PHASE_LABELS = {p[0]: p[1] for p in RELOC_PHASES}
+
+DEADLINE_STATUS = {"draft": "초안", "confirmed": "확인 완료", "done": "처리 완료"}
+
+
+class DeadlineCheck(db.Model):
+    """기한 한 건(직원 × 규칙 × 기한일)에 대한 담당자 확인·처리 기록.
+    기준일이 바뀌어 기한일이 달라지면 새 행이 생기고 다시 '초안'에서 시작한다."""
+    __tablename__ = "deadline_checks"
+    id = db.Column(db.Integer, primary_key=True)
+    employee_id = db.Column(db.Integer, db.ForeignKey("employees.id", ondelete="CASCADE"), nullable=False, index=True)
+    rule_code = db.Column(db.String(30), nullable=False)
+    due_date = db.Column(db.Date, nullable=False)
+    status = db.Column(db.String(10), default="draft", nullable=False)  # draft / confirmed / done
+    confirmed_by = db.Column(db.Integer, db.ForeignKey("users.id"))
+    confirmed_at = db.Column(db.DateTime)
+    done_by = db.Column(db.Integer, db.ForeignKey("users.id"))
+    done_at = db.Column(db.DateTime)
+    memo = db.Column(db.Text)
+    created_at = db.Column(db.DateTime, default=datetime.now, nullable=False)
+
+    employee = db.relationship("Employee")
+    confirmer = db.relationship("User", foreign_keys=[confirmed_by])
+    doer = db.relationship("User", foreign_keys=[done_by])
+
+    __table_args__ = (db.UniqueConstraint("employee_id", "rule_code", "due_date", name="uq_deadline_check"),)
+
+
+NOTE_TYPES = {"caution": "유의사항", "request": "요구사항", "history": "처리 기록", "next": "다음 할 일"}
+NOTE_TYPE_ICONS = {"caution": "bi-exclamation-triangle-fill", "request": "bi-megaphone", "history": "bi-journal-text",
+                   "next": "bi-arrow-right-circle"}
+REQUESTERS = {"self": "본인", "family": "가족", "client_hr": "고객사 HR", "manager": "담당자"}
+CHANNELS = {"phone": "통화", "email": "메일", "chat": "메신저", "visit": "방문", "memo": "메모"}
+
+
+class PersonNote(TimestampMixin, db.Model):
+    """사람 카드 한 줄: 유의사항(맨 위 고정) · 요구사항(반영 상태) · 처리 기록 · 다음 할 일"""
+    __tablename__ = "person_notes"
+    id = db.Column(db.Integer, primary_key=True)
+    employee_id = db.Column(db.Integer, db.ForeignKey("employees.id", ondelete="CASCADE"), nullable=False, index=True)
+    note_type = db.Column(db.String(10), nullable=False, default="history")  # NOTE_TYPES
+    content = db.Column(db.Text, nullable=False)
+    requester = db.Column(db.String(10))  # REQUESTERS
+    channel = db.Column(db.String(10))  # CHANNELS
+    noted_on = db.Column(db.Date, default=date.today, nullable=False)
+    status = db.Column(db.String(10), default="open", nullable=False)  # open / done (요구사항: 반영 완료, 다음 할 일: 완료)
+    due_date = db.Column(db.Date)
+    source = db.Column(db.String(10), default="manual")  # manual / ai / rule (분류 방법)
+    created_by = db.Column(db.Integer, db.ForeignKey("users.id"))
+
+    employee = db.relationship("Employee")
+    creator = db.relationship("User")
+
+
+AGENCY_KINDS = {"immigration": "출입국·외국인관서", "hospital": "병원", "realestate": "부동산·주택",
+                "bank": "은행", "emergency": "긴급 연락처", "other": "기타"}
+
+
+class Agency(TimestampMixin, db.Model):
+    """기관 정보: 관할 출입국 사무소·고객사 제휴 기관(병원·부동산 등)·긴급 연락처"""
+    __tablename__ = "agencies"
+    id = db.Column(db.Integer, primary_key=True)
+    kind = db.Column(db.String(20), nullable=False, default="other")  # AGENCY_KINDS
+    name = db.Column(db.String(120), nullable=False)
+    name_en = db.Column(db.String(160))
+    region = db.Column(db.String(100))  # 관할 지역 키워드 (쉼표 구분, 예: "서울,강서구"). 주소와 맞으면 관할로 고른다
+    address = db.Column(db.String(200))
+    phone = db.Column(db.String(50))
+    booking = db.Column(db.Text)  # 예약 방법
+    prep = db.Column(db.Text)  # 준비물·참고
+    client_id = db.Column(db.Integer, db.ForeignKey("clients.id", ondelete="CASCADE"))  # 비우면 공통 기관
+    is_active = db.Column(db.Boolean, default=True, nullable=False)
+
+    client = db.relationship("Client", backref=db.backref("agencies", order_by="Agency.kind"))
+
+
+class PackageTemplate(TimestampMixin, db.Model):
+    """상황별 패키지 템플릿: 서류 체크리스트 + 한/영 안내문 + 기관 종류 + 관련 기한 규칙"""
+    __tablename__ = "package_templates"
+    id = db.Column(db.Integer, primary_key=True)
+    code = db.Column(db.String(20), unique=True, nullable=False)
+    title = db.Column(db.String(100), nullable=False)
+    title_en = db.Column(db.String(120))
+    icon = db.Column(db.String(40), default="bi-box-seam")
+    docs = db.Column(db.JSON, default=list)  # [{"ko": "...", "en": "..."}]
+    guide_ko = db.Column(db.Text)  # {name} {deadline} {office} {client} 같은 자리 표시자 사용
+    guide_en = db.Column(db.Text)
+    agency_kinds = db.Column(db.JSON, default=list)  # 묶을 기관 종류
+    rule_codes = db.Column(db.JSON, default=list)  # 관련 기한 규칙(①)
+    order_no = db.Column(db.Integer, default=1)
+    is_active = db.Column(db.Boolean, default=True, nullable=False)
+
+
+DOC_REVIEW_STATUS = {"pending": "회신 대기", "ok": "확인 완료", "rework": "보완 요청"}
+DOC_CHECKS = ["이름 표기", "유효기간", "사진 규격", "서명"]
+
+
+class PackageSend(TimestampMixin, db.Model):
+    """보낸 안내 묶음 기록: 누가 확인해 언제 무엇을 누구에게 보냈는지 + 돌아온 서류의 원본 대조 결과"""
+    __tablename__ = "package_sends"
+    id = db.Column(db.Integer, primary_key=True)
+    employee_id = db.Column(db.Integer, db.ForeignKey("employees.id", ondelete="CASCADE"), nullable=False, index=True)
+    template_code = db.Column(db.String(20), nullable=False)
+    title = db.Column(db.String(200), nullable=False)
+    language = db.Column(db.String(5), default="ko")  # ko / en / both
+    recipient = db.Column(db.String(200))
+    channel = db.Column(db.String(10), default="email")
+    subject = db.Column(db.String(200))
+    body = db.Column(db.Text, nullable=False)
+    docs = db.Column(db.JSON, default=list)  # [{"name": "...", "status": "pending|ok|rework", "reason": "", "checked_by": "", "checked_at": ""}]
+    status = db.Column(db.String(10), default="sent", nullable=False)  # sent / closed
+    sent_by = db.Column(db.Integer, db.ForeignKey("users.id"))
+    sent_at = db.Column(db.DateTime, default=datetime.now)
+
+    employee = db.relationship("Employee")
+    sender = db.relationship("User")
+
+    @property
+    def doc_counts(self):
+        out = {"pending": 0, "ok": 0, "rework": 0}
+        for d in self.docs or []:
+            out[d.get("status", "pending")] = out.get(d.get("status", "pending"), 0) + 1
+        return out

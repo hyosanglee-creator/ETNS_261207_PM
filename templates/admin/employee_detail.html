@@ -12,7 +12,7 @@
 <div class="d-flex flex-wrap gap-2 mb-3">
   <a href="{{ url_for('admin.employee_edit', emp_id=emp.id) }}" class="btn btn-primary btn-sm"><i class="bi bi-pencil"></i> 수정</a>
   <a href="{{ url_for('lifecycle.checklist', emp_id=emp.id) }}" class="btn btn-outline-primary btn-sm"><i class="bi bi-check2-square"></i> 체크리스트</a>
-  <a href="{{ url_for('gantt.employee_gantt', emp_id=emp.id) }}" class="btn btn-outline-primary btn-sm"><i class="bi bi-bar-chart-steps"></i> 간트차트</a>
+  <a href="{{ url_for('reloc.person', emp_id=emp.id) }}" class="btn btn-outline-primary btn-sm"><i class="bi bi-person-vcard"></i> 사람 카드</a>
   <a href="{{ url_for('laws.situation_new', employee_id=emp.id) }}" class="btn btn-outline-danger btn-sm"><i class="bi bi-life-preserver"></i> 상황 발생</a>
   {% if emp.is_active %}
   <form method="post" action="{{ url_for('admin.employee_deactivate', emp_id=emp.id) }}" class="ms-auto" data-confirm="{{ emp.name_ko }} 직원을 비활성 처리할까요? 이력은 보존되고 로그인이 차단됩니다.">

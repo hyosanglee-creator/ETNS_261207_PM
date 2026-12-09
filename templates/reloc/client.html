@@ -1,0 +1,38 @@
+{% extends 'base.html' %}
+{% block page_title %}③ 고객사 요구사항 카드 · {{ c.name }}{% endblock %}
+{% block content %}
+<div class="page-head"><div><div class="eyebrow">Client card</div><h1>{{ c.name }}</h1>
+  <div class="sub">계약 {{ c.contract_start|d }} ~ {{ c.contract_end|d }} · 담당 {{ c.contact or '-' }}</div></div>
+  <a class="btn btn-sm btn-outline-dark ms-auto" href="{{ url_for('clients.detail', client_id=c.id) }}"><i class="bi bi-pencil"></i> 계약·요청 상세 편집</a></div>
+<div class="row g-3">
+  <div class="col-lg-5">
+    <form method="post" class="box mb-3">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="box-h"><i class="bi bi-file-earmark-text text-primary"></i> 계약 조건 · 비용 정책</div>
+      <div class="box-b">
+        <label class="form-label small">체류 만료 통보 (만료 며칠 전까지 고객사에 서면 통보)</label>
+        <div class="input-group input-group-sm mb-2"><input type="number" name="visa_notice_days" class="form-control" value="{{ c.visa_notice_days or '' }}" min="0"><span class="input-group-text">일 전</span></div>
+        <label class="form-label small">1인 월 주택 지원 한도</label>
+        <div class="input-group input-group-sm mb-2"><input type="number" name="housing_limit" class="form-control" value="{{ c.housing_limit or '' }}" step="10000" min="0"><span class="input-group-text">원</span></div>
+        <label class="form-label small">비용 정책</label>
+        <textarea name="cost_policy" class="form-control form-control-sm" rows="4">{{ c.cost_policy or '' }}</textarea>
+        <div class="small text-muted mt-1">통보 일수는 ① 기한(고객사 체류 만료 통보)에, 주택 한도는 ② 집 계약 안내에 바로 쓰입니다.</div>
+        <button class="btn btn-primary btn-sm mt-2">저장</button>
+      </div>
+    </form>
+    <div class="box"><div class="box-h"><i class="bi bi-hospital text-primary"></i> 제휴 기관</div><div class="box-b">
+      {% for a in agencies %}<div class="mini-note"><span class="pill c-gray">{{ AGENCY_KINDS[a.kind] }}</span><span class="flex-grow-1"><b>{{ a.name }}</b><br><span class="small text-muted">{{ a.address or '' }} {{ a.phone or '' }}</span></span></div>
+      {% else %}<div class="small text-muted">제휴 기관이 없습니다.</div>{% endfor %}
+      <a class="small" href="{{ url_for('reloc.agencies') }}">기관 정보에서 추가 →</a></div></div>
+  </div>
+  <div class="col-lg-7">
+    <div class="box mb-3"><div class="box-h"><i class="bi bi-megaphone text-primary"></i> 특별 요구사항 (미완료)</div><div class="box-b">
+      {% for n in c.open_notes %}<div class="ncard {{ 'caution' if n.importance == 'critical' else 'request' }}"><span class="ic"><i class="bi {{ NOTE_KIND_ICONS.get(n.kind, 'bi-dot') }}"></i></span>
+        <div class="flex-grow-1"><b>{{ n.title }}</b> <span class="pill {{ 'c-red' if n.importance == 'critical' else ('c-orange' if n.importance == 'high' else 'c-gray') }}">{{ NOTE_IMPORTANCE.get(n.importance, n.importance) }}</span>
+          <div class="small">{{ n.content or '' }}</div><div class="meta">{{ NOTE_KINDS.get(n.kind, n.kind) }}{% if n.due_date %} · {{ n.due_date|d }}{% endif %}{% if n.source %} · 출처 {{ n.source }}{% endif %}</div></div></div>
+      {% else %}<div class="small text-muted">열린 요구사항이 없습니다.</div>{% endfor %}</div></div>
+    <div class="box"><div class="box-h"><i class="bi bi-people text-primary"></i> 소속 인원 {{ emps|length }}명</div><div class="box-b">
+      {% for e in emps %}<a class="mini-note text-reset" href="{{ url_for('reloc.person', emp_id=e.id) }}"><b>{{ e.name_ko }}</b><span class="text-muted small flex-grow-1">{{ e.visa_type }} · {{ phase_label(e.reloc_phase) if e.reloc_phase else '' }}</span><i class="bi bi-chevron-right text-muted"></i></a>{% endfor %}</div></div>
+  </div>
+</div>
+{% endblock %}

@@ -15,7 +15,7 @@ bp = Blueprint("auth", __name__)
 
 
 def _home_for(user):
-    return url_for("admin.dashboard") if user.role == "admin" else url_for("employee.dashboard")
+    return url_for("reloc.index") if user.role == "admin" else url_for("employee.dashboard")
 
 
 def _safe_next(default):
@@ -51,7 +51,7 @@ def _do_login(role):
             flash(translate(msg, lang), "warning")
         else:
             login_user(user)
-            session["direction"] = (user.employee.direction if user.employee else session.get("direction")) or "inbound"
+            session["direction"] = "inbound"  # 피벗 후 인바운드(국내 입국 외국인)만 다룬다
             user.last_login_at = datetime.now()
             session["lang"] = user.language or "ko"
             log_activity("login", f"로그인: {user.display_name}", employee_id=user.employee_id)

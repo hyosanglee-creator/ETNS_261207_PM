@@ -1,0 +1,119 @@
+{% from 'reloc/_macros.html' import dday_pill, status_chip with context %}
+<div class="offcanvas-header">
+  <div class="min-w-0">
+    <div class="rp-name">{{ emp.name_ko }} <span class="fw-normal text-muted fs-6">{{ emp.name_en or '' }}</span></div>
+    <div class="rp-meta">{{ emp.emp_no }} · {{ emp.nationality }} · {{ emp.visa_type }} · {{ emp.client.name if emp.client else '고객사 없음' }} · 담당 {{ emp.manager.display_name if emp.manager else '-' }}</div>
+    <div class="rp-meta">안내 언어 <b>{{ '한국어' if emp.language == 'ko' else 'English' }}</b>{% if emp.contact_channel %} · 선호 연락 <b>{{ CHANNELS.get(emp.contact_channel, emp.contact_channel) }}</b>{% endif %}{% if emp.email %} · {{ emp.email }}{% endif %}</div>
+  </div>
+  <button type="button" class="btn-close" data-bs-dismiss="offcanvas"></button>
+</div>
+<div class="offcanvas-body" data-emp="{{ emp.id }}">
+  {% if msg %}<div class="rp-msg"><i class="bi bi-check2-circle"></i> {{ msg }}</div>{% endif %}
+
+  <form method="post" action="{{ url_for('reloc.update_dates', emp_id=emp.id) }}" data-ajax class="steps">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    {% set ns = namespace(past=true) %}
+    {% for code, label, _en in RELOC_PHASES %}
+      {% if code == cur %}{% set ns.past = false %}{% endif %}
+      <button name="reloc_phase" value="{{ code }}" class="{{ 'cur' if code == cur else ('past' if ns.past) }}" title="단계를 직접 바꾸기">{{ label }}</button>
+    {% endfor %}
+  </form>
+
+  {% if cautions or client_reqs %}
+  <div class="pin-box">
+    <div class="ph"><i class="bi bi-pin-angle-fill"></i> 유의사항 (항상 먼저 확인)</div>
+    <ul>
+      {% for n in cautions %}<li>{{ n.content }} <span class="text-muted small">· {{ REQUESTERS.get(n.requester, '') }} {{ n.noted_on|d }}</span></li>{% endfor %}
+      {% for n in client_reqs %}<li><b>고객사</b> {{ n.title }}{% if n.due_date %} <span class="text-muted small">· {{ n.due_date|d }}</span>{% endif %}</li>{% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+
+  {% for code, label, items in phase_groups if code == cur %}
+  <div class="sec-t"><i class="bi bi-list-check text-primary"></i> 지금 단계: {{ label }} 체크리스트 <span class="line"></span></div>
+  {% for d in items %}
+    <div class="dl-item {{ d.color if not d.missing else '' }} {{ 'is-done' if d.done }}">
+      <div class="d-flex align-items-start gap-2">
+        <div class="min-w-0 flex-grow-1">
+          <div class="dl-title">{{ d.rule.title }}</div>
+          {% if d.missing %}
+            <div class="small text-muted">기준일 <b>{{ d.rule.base_label }}</b>을(를) 아래에 입력하면 기한이 계산됩니다.</div>
+          {% else %}
+            <div class="small">기한 <b>{{ d.due|d }}</b> · {{ d.rule.base_label }} {{ d.base|d }}{% if d.opens %} · 신청 가능 {{ d.opens|d }}부터{% endif %}</div>
+          {% endif %}
+          <div class="dl-basis"><i class="bi bi-bookmark"></i> {{ KIND_LABELS[d.rule.kind] }} · {{ d.rule.basis }}</div>
+          {% if d.rule.note %}<div class="dl-basis">{{ d.rule.note }}</div>{% endif %}
+          {% if d.check and d.check.confirmer and d.status != 'draft' %}<div class="dl-basis">확인 {{ d.check.confirmer.display_name }} {{ d.check.confirmed_at|dt }}{% if d.check.done_at %} · 완료 {{ d.check.done_at|dt }}{% endif %}</div>{% endif %}
+        </div>
+        <div class="text-end">{% if not d.missing %}{{ dday_pill(d.days_left, d.color) }}<br>{% endif %}<span class="mt-1 d-inline-block">{{ status_chip(d.status) }}</span></div>
+      </div>
+      {% if not d.missing %}
+      <form method="post" action="{{ url_for('reloc.deadline_status', emp_id=emp.id, code=d.code) }}" data-ajax class="dl-actions">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        {% if d.status == 'draft' %}<button name="status" value="confirmed" class="btn btn-outline-primary"><i class="bi bi-patch-check"></i> 날짜·근거 확인</button>{% endif %}
+        {% if d.status != 'done' %}<button name="status" value="done" class="btn btn-primary"><i class="bi bi-check2"></i> 처리 완료</button>
+        {% else %}<button name="status" value="draft" class="btn btn-light"><i class="bi bi-arrow-counterclockwise"></i> 되돌리기</button>{% endif %}
+        {% if d.rule.package and not d.done %}<a class="btn btn-brand-soft" href="{{ url_for('reloc.package', emp_id=emp.id, t=d.rule.package) }}"><i class="bi bi-box-seam"></i> 안내 묶음 만들기</a>{% endif %}
+      </form>
+      {% endif %}
+    </div>
+  {% else %}
+    <div class="small text-muted mb-2">이 단계에 해당하는 기한이 없습니다.</div>
+  {% endfor %}
+  {% endfor %}
+
+  <details class="mb-2">
+    <summary class="sec-t" style="cursor:pointer">다른 단계 기한 보기</summary>
+    {% for code, label, items in phase_groups if code != cur %}
+      <div class="small fw-bold mt-2 mb-1">{{ label }}</div>
+      {% for d in items %}
+      <div class="d-flex align-items-center gap-2 small py-1 border-bottom">
+        <span class="dot {{ d.color if not d.missing else 'gray' }}"></span><span class="flex-grow-1">{{ d.rule.title }}</span>
+        {% if d.missing %}<span class="text-muted">기준일 없음</span>{% else %}<span class="text-muted">{{ d.due|d }}</span> {{ status_chip(d.status) }}{% endif %}
+      </div>
+      {% endfor %}
+    {% endfor %}
+  </details>
+
+  <div class="sec-t"><i class="bi bi-calendar3 text-primary"></i> 기준일 (입력은 날짜만) <span class="line"></span></div>
+  <form method="post" action="{{ url_for('reloc.update_dates', emp_id=emp.id) }}" data-ajax>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="date-grid">
+      {% set ns2 = namespace(g='') %}
+      {% for field, label, ph in BASE_FIELDS %}
+        {% if ph != ns2.g %}{% set ns2.g = ph %}<div class="grp">{{ phase_label(ph) }}</div>{% endif %}
+        <div><label>{{ label }}</label><input type="date" class="form-control" name="{{ field }}" value="{{ emp[field].isoformat() if emp[field] else '' }}" {{ 'required' if field == 'visa_expiry' }}></div>
+      {% endfor %}
+    </div>
+    <button class="btn btn-dark btn-sm mt-2 w-100"><i class="bi bi-arrow-repeat"></i> 저장하고 기한 다시 계산</button>
+  </form>
+
+  {% if reqs or nexts %}
+  <div class="sec-t"><i class="bi bi-megaphone text-primary"></i> 요구사항 · 다음 할 일 <span class="line"></span></div>
+  {% for n in reqs + nexts %}
+  <div class="mini-note">
+    <span class="pill {{ 'c-orange' if n.note_type == 'request' else 'c-green' }}">{{ NOTE_TYPES[n.note_type] }}</span>
+    <span class="flex-grow-1">{{ n.content }}{% if n.due_date %} <span class="text-muted small">· {{ n.due_date|d }}</span>{% endif %}</span>
+    <form method="post" action="{{ url_for('reloc.note_update', nid=n.id) }}" data-ajax><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button name="action" value="toggle" class="btn btn-sm btn-light py-0" title="{{ '반영 완료' if n.note_type == 'request' else '완료' }}"><i class="bi bi-check2"></i></button></form>
+  </div>
+  {% endfor %}
+  {% endif %}
+
+  {% if sends %}
+  <div class="sec-t"><i class="bi bi-send text-primary"></i> 최근 보낸 안내 <span class="line"></span></div>
+  {% for s in sends %}
+  <a class="mini-note text-reset" href="{{ url_for('reloc.send_detail', sid=s.id) }}"><span class="flex-grow-1">{{ s.title }}</span><span class="text-muted small">{{ s.sent_at|d }}</span>
+    {% set c = s.doc_counts %}{% if c.pending %}<span class="pill c-orange">회신 대기 {{ c.pending }}</span>{% elif c.rework %}<span class="pill c-red">보완 {{ c.rework }}</span>{% else %}<span class="pill c-gray">확인 완료</span>{% endif %}</a>
+  {% endfor %}
+  {% endif %}
+
+  <div class="sec-t"><i class="bi bi-box-seam text-primary"></i> 안내 묶음 만들기 <span class="line"></span></div>
+  <div class="d-flex flex-wrap gap-1">
+    {% for t in templates %}<a class="btn btn-sm btn-outline-dark" href="{{ url_for('reloc.package', emp_id=emp.id, t=t.code) }}"><i class="bi {{ t.icon }}"></i> {{ t.title }}</a>{% endfor %}
+  </div>
+  <div class="d-flex gap-2 mt-3 pt-3 border-top">
+    <a class="btn btn-sm btn-brand-soft" href="{{ url_for('reloc.person', emp_id=emp.id) }}"><i class="bi bi-person-vcard"></i> 사람 카드</a>
+    <a class="btn btn-sm btn-brand-soft" href="{{ url_for('reloc.classify', emp_id=emp.id) }}"><i class="bi bi-clipboard-plus"></i> 기록 붙여넣기</a>
+    <a class="btn btn-sm btn-light ms-auto" href="{{ url_for('reloc.handover', emp_id=emp.id) }}" target="_blank"><i class="bi bi-printer"></i> 인수인계</a>
+  </div>
+</div>

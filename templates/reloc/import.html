@@ -1,0 +1,30 @@
+{% extends 'base.html' %}
+{% block page_title %}엑셀 가져오기{% endblock %}
+{% block content %}
+<div class="page-head"><div><div class="eyebrow">Excel import</div><h1>기준일 엑셀 가져오기</h1>
+  <div class="sub">엑셀 내보내기 파일(첫 시트)을 양식으로 쓰세요. 사번으로 기존 직원을 찾아 기준일만 갱신합니다. 형식 오류·중복은 반영하지 않습니다.</div></div>
+  <a class="btn btn-sm btn-outline-dark ms-auto" href="{{ url_for('reloc.export_xlsx') }}"><i class="bi bi-download"></i> 양식(현재 데이터) 받기</a></div>
+<form method="post" enctype="multipart/form-data" class="box mb-3">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="box-b d-flex gap-2"><input type="file" name="file" accept=".xlsx,.csv" class="form-control form-control-sm" required><button class="btn btn-primary btn-sm text-nowrap"><i class="bi bi-search"></i> 검사하기</button></div>
+</form>
+{% if errors %}<div class="alert alert-warning small"><b>반영하지 않을 행 {{ errors|length }}건</b><ul class="mb-0">{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul></div>{% endif %}
+{% if items %}
+<div class="board-wrap mb-3">
+  {% for i in items %}
+  <div class="brow" style="grid-template-columns: 60px 1fr 2.5fr 100px; cursor: default">
+    <div class="small text-muted">{{ i.line }}행</div>
+    <div class="bname">{{ i.emp.name_ko if i.emp else i.emp_no or '-' }}<small>{{ i.emp_no }}</small></div>
+    <div class="small">{% for f, ch in i.changes.items() %}<span class="me-2">{{ labels[f] }}: <s class="text-muted">{{ ch[0]|d }}</s> → <b>{{ ch[1]|d }}</b></span>{% else %}{% if not i.errors %}<span class="text-muted">변경 없음</span>{% endif %}{% endfor %}
+      {% for e in i.errors %}<span class="text-danger">{{ e }}</span> {% endfor %}</div>
+    <div class="text-end">{% if i.errors %}<span class="pill c-red">제외</span>{% elif i.changes %}<span class="pill c-green">반영</span>{% else %}<span class="pill c-gray">그대로</span>{% endif %}</div>
+  </div>
+  {% endfor %}
+</div>
+{% if payload %}
+<form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="step" value="apply">
+  <input type="hidden" name="payload" value="{{ payload|tojson|forceescape }}">
+  <button class="btn btn-primary"><i class="bi bi-check2-all"></i> {{ payload|length }}명 반영하기</button></form>
+{% else %}<div class="small text-muted">반영할 변경이 없습니다.</div>{% endif %}
+{% endif %}
+{% endblock %}

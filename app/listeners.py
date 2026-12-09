@@ -1,4 +1,4 @@
-"""SQLAlchemy 이벤트 리스너: 변경 이력(activity_logs) 자동 기록 + ESRM 자동 전송 대상 수집."""
+"""SQLAlchemy 이벤트 리스너: 변경 이력(activity_logs) 자동 기록 """
 from datetime import date, datetime
 
 from sqlalchemy import event, inspect
@@ -6,7 +6,8 @@ from sqlalchemy.orm import Session
 
 from .extensions import db
 from .models import (
-    ActivityLog, Case, ChecklistItem, Client, ClientNote, Employee, Law, LifecycleStage, Playbook, Task, STATUS_LABELS,
+    ActivityLog, Agency, Case, ChecklistItem, Client, ClientNote, DeadlineCheck, Employee, Law, LifecycleStage, PackageSend,
+    PackageTemplate, PersonNote, Playbook, Task, STATUS_LABELS,
 )
 from .utils import current_change_info
 
@@ -19,13 +20,19 @@ TRACKED = {
     Playbook: "playbook",
     Client: "client",
     ClientNote: "client_note",
+    DeadlineCheck: "deadline",
+    PersonNote: "person_note",
+    PackageSend: "package_send",
+    PackageTemplate: "package_template",
+    Agency: "agency",
 }
-ESRM_TRACKED = {"employee", "checklist_item", "task"}
 IGNORE_FIELDS = {"created_at", "updated_at", "id"}
 
 ENTITY_LABELS = {
     "employee": "직원", "checklist_item": "체크리스트", "task": "업무", "case": "사례",
     "law": "법령", "playbook": "플레이북", "client": "고객사", "client_note": "고객사 요청·계약",
+    "deadline": "기한", "person_note": "사람 카드 기록", "package_send": "안내 묶음", "package_template": "패키지 템플릿",
+    "agency": "기관",
 }
 FIELD_LABELS = {
     "name_ko": "이름", "name_en": "영문 이름", "nationality": "국적", "department": "부서", "position": "직급",
@@ -38,7 +45,11 @@ FIELD_LABELS = {
     "steps": "처리 경로", "result": "결과", "response": "대응 내용", "esrm_id": "ESRM ID",
     "stage_started_on": "단계 시작일", "client_id": "고객사", "chat_type": "메신저", "chat_id": "메신저 아이디", "importance": "중요도", "cost": "비용", "cost_paid": "비용 집행", "content": "내용", "source": "출처",
     "kind": "종류",
-    "contract_start": "계약 시작일", "contract_end": "계약 만료일", "name": "이름", "description": "설명",
+    "contract_start": "계약 시작일", "ccvi_issue_date": "사증발급인정서 발급일", "visa_issue_date": "사증 발급일",
+    "planned_entry_date": "입국 예정일", "passport_expiry": "여권 만료일", "move_date": "이사일", "lease_end": "임대차 만료일",
+    "planned_departure_date": "출국 예정일", "reloc_phase": "릴로케이션 단계", "contact_channel": "선호 연락 수단",
+    "visa_notice_days": "만료 통보 일수", "housing_limit": "주택 지원 한도", "cost_policy": "비용 정책", "note_type": "분류",
+    "requester": "요청자", "docs": "서류", "rule_code": "기한 규칙", "contract_end": "계약 만료일", "name": "이름", "description": "설명",
 }
 
 
@@ -81,6 +92,17 @@ def _label(obj, etype):
         return obj.name
     if etype == "law":
         return obj.full_name
+    if etype == "deadline":
+        from .reloc.rules import RULES_BY_CODE
+
+        r = RULES_BY_CODE.get(obj.rule_code)
+        return f"{r.title if r else obj.rule_code} ({obj.due_date})"
+    if etype in ("package_send", "package_template"):
+        return obj.title
+    if etype == "agency":
+        return obj.name
+    if etype == "person_note":
+        return (obj.content or "")[:30]
     return ""
 
 
@@ -99,7 +121,6 @@ def register_listeners():
             return
         info = current_change_info()
         rows = []
-        esrm_pending = session.info.setdefault("esrm_pending", set())
         now = datetime.now()
 
         def add(obj, etype, action, field=None, old=None, new=None, desc=""):
@@ -109,8 +130,6 @@ def register_listeners():
                 action=action, field_name=field, old_value=old, new_value=new,
                 source=info["source"], description=desc,
             ))
-            if etype in ESRM_TRACKED and info["source"] != "esrm":
-                esrm_pending.add((etype, obj.id))
 
         for obj in session.new:
             etype = TRACKED.get(type(obj))
@@ -153,26 +172,6 @@ def register_listeners():
 
         if rows:
             session.connection().execute(ActivityLog.__table__.insert(), rows)
-
-    @event.listens_for(Session, "after_commit")
-    def after_commit(session):
-        pending = session.info.pop("esrm_pending", None)
-        if not pending:
-            return
-        try:
-            from flask import current_app
-
-            if not current_app.config.get("ESRM_AUTO_PUSH", True):
-                return
-            from .esrm.service import push_entities_async
-
-            push_entities_async(current_app._get_current_object(), list(pending))
-        except Exception:  # noqa: BLE001  ESRM 실패가 사용자 작업을 막지 않게 한다
-            pass
-
-    @event.listens_for(Session, "after_rollback")
-    def after_rollback(session):
-        session.info.pop("esrm_pending", None)
 
 
 def log_activity(action, description, employee_id=None, entity_type=None, entity_id=None, source=None):

@@ -95,7 +95,7 @@
 
 {% macro notif_icon(kind) -%}
 {% set m = {'case_new': ('bi-journal-plus', 'ni-case', '새 사례'), 'case_updated': ('bi-journal-text', 'ni-case', '사례 수정'),
-            'law_amended': ('bi-bank', 'ni-law', '법령 개정'), 'law_new': ('bi-bank', 'ni-law', '새 법령')} %}
+            'law_amended': ('bi-bank', 'ni-law', '법령 개정'), 'law_new': ('bi-bank', 'ni-law', '새 법령'), 'deadline': ('bi-alarm', 'ni-law', '기한')} %}
 {% set v = m.get(kind, ('bi-bell', '', '')) %}<span class="notif-icon {{ v[1] }}" title="{{ v[2] }}"><i class="bi {{ v[0] }}"></i></span>
 {%- endmacro %}
 

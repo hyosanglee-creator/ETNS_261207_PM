@@ -43,7 +43,7 @@
     <div style="max-width: 420px">{{ progress_bar((done * 100 / items|length)|round|int, 8) }}</div>
     <ul class="list-unstyled small mt-2 mb-0">{% for i in items %}<li>{{ status_badge(i.display_status) }} {{ i.title }} <span class="text-muted">기한 {{ i.due_date|d }}</span></li>{% endfor %}</ul>
     <a href="{{ url_for('lifecycle.checklist', emp_id=emp.id) }}" class="btn btn-sm btn-outline-primary mt-2">체크리스트에서 처리</a>
-    <a href="{{ url_for('gantt.employee_gantt', emp_id=emp.id) }}" class="btn btn-sm btn-outline-primary mt-2">간트차트 보기</a>
+    <a href="{{ url_for('reloc.index', emp=emp.id) }}" class="btn btn-sm btn-outline-primary mt-2">기한 보기</a>
     {% endif %}
     {% else %}
       <p class="text-muted mb-0">이 상황 유형에 등록된 플레이북이 없습니다. <a href="{{ url_for('laws.playbook_form') }}">플레이북 추가</a></p>

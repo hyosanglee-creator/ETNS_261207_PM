@@ -1,0 +1,88 @@
+{% extends 'base.html' %}
+{% from 'reloc/_macros.html' import dday_pill with context %}
+{% block page_title %}② 안내 묶음 · {{ emp.name_ko }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><div class="eyebrow">One-click package</div><h1>{{ tpl.title }} <span class="text-muted fw-normal fs-5">· {{ emp.name_ko }}</span></h1>
+    <div class="sub">아래는 <b>초안</b>입니다. 내용과 수신자를 확인·수정한 뒤 복사하거나 메일 앱으로 보내고, '확인 후 발송 기록'을 누르세요.</div></div>
+  <a class="btn btn-sm btn-light ms-auto" href="{{ url_for('reloc.index', emp=emp.id) }}"><i class="bi bi-arrow-left"></i> 대시보드</a>
+</div>
+
+<div class="d-flex flex-wrap gap-2 align-items-center mb-3">
+  <select class="form-select form-select-sm" style="width:auto" onchange="location.href=this.value">
+    {% for e in people %}<option value="{{ url_for('reloc.package', emp_id=e.id, t=tpl.code) }}" {{ 'selected' if e.id == emp.id }}>{{ e.name_ko }}</option>{% endfor %}
+  </select>
+  {% for t in tpls %}<a class="tpl-card py-1 {{ 'on' if t.code == tpl.code }}" href="{{ url_for('reloc.package', emp_id=emp.id, t=t.code) }}"><i class="bi {{ t.icon }}"></i> {{ t.title }}</a>{% endfor %}
+</div>
+
+<div class="row g-3">
+  <div class="col-lg-8">
+    <form method="post" action="{{ url_for('reloc.package_send', emp_id=emp.id) }}" class="box">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="template" value="{{ tpl.code }}"><input type="hidden" name="lang" value="{{ lang }}">
+      <div class="box-h">
+        <i class="bi bi-envelope-paper text-primary"></i> 미리보기 · 수정
+        <div class="seg ms-auto">
+          {% for code, lbl in [('ko', '한국어'), ('en', 'English'), ('both', '한/영 함께')] %}
+          <a href="{{ url_for('reloc.package', emp_id=emp.id, t=tpl.code, lang=code) }}" class="{{ 'on' if lang == code }}">{{ lbl }}{% if code == preferred %} ★{% endif %}</a>
+          {% endfor %}
+        </div>
+      </div>
+      <div class="box-b">
+        <div class="row g-2 mb-2">
+          <div class="col-md-5"><label class="form-label small">받는 사람</label><input name="recipient" class="form-control form-control-sm" value="{{ pkg.recipient }}" placeholder="메일 주소 또는 메신저"></div>
+          <div class="col-md-3"><label class="form-label small">보내는 방법</label>
+            <select name="channel" class="form-select form-select-sm">{% for k, v in CHANNELS.items() if k != 'memo' %}<option value="{{ k }}" {{ 'selected' if pkg.channel == k }}>{{ v }}</option>{% endfor %}</select></div>
+          <div class="col-md-4"><label class="form-label small">제목</label><input name="subject" id="pkgSubject" class="form-control form-control-sm" value="{{ pkg.subject }}"></div>
+        </div>
+        <textarea name="body" id="pkgBody" class="form-control preview-body" rows="22">{{ pkg.body }}</textarea>
+        <div class="small text-muted mt-1">★ = 기록 카드의 언어 선호({{ '한국어' if preferred == 'ko' else 'English' }})를 따른 기본값</div>
+
+        <div class="sec-t">돌아올 서류 (회신되면 원본 대조) <span class="line"></span></div>
+        <div class="row g-1">
+          {% for d in pkg.docs %}<div class="col-md-6"><label class="d-flex gap-2 small"><input type="checkbox" class="form-check-input" name="docs" value="{{ d }}" checked> {{ d }}</label></div>{% endfor %}
+        </div>
+        <div class="d-flex flex-wrap align-items-center gap-2 mt-3 pt-3 border-top">
+          <button type="button" class="btn btn-outline-dark btn-sm" data-copy="#pkgBody"><i class="bi bi-clipboard"></i> 본문 복사</button>
+          <a class="btn btn-outline-dark btn-sm" id="mailtoBtn" href="#"><i class="bi bi-envelope"></i> 메일 앱으로 열기</a>
+          <label class="ms-auto small d-flex gap-2 align-items-center"><input type="checkbox" class="form-check-input" name="confirm" value="1" required> 내용·수신자를 확인했습니다</label>
+          <button class="btn btn-primary btn-sm"><i class="bi bi-send-check"></i> 확인 후 발송 기록</button>
+        </div>
+      </div>
+    </form>
+  </div>
+  <div class="col-lg-4">
+    {% if pkg.cautions or pkg.requirements %}
+    <div class="pin-box">
+      <div class="ph"><i class="bi bi-pin-angle-fill"></i> 보내기 전 유의사항</div>
+      <ul>
+        {% for n in pkg.cautions %}<li>{{ n.content }}</li>{% endfor %}
+        {% for n in pkg.requirements %}<li><b>고객사</b> {{ n.title }}</li>{% endfor %}
+      </ul>
+    </div>
+    {% endif %}
+    <div class="box mb-3"><div class="box-h"><i class="bi bi-alarm text-primary"></i> 관련 기한 (①에서 계산)</div>
+      <div class="box-b">
+        {% for d in pkg.deadlines %}<div class="mini-note"><span class="dot {{ d.color }} mt-2"></span><span class="flex-grow-1">{{ d.rule.title }}<br><span class="small text-muted">{{ d.due|d }} · {{ d.rule.basis }}</span></span>{{ dday_pill(d.days_left, d.color) }}</div>
+        {% else %}<div class="small text-muted">관련 기한이 없거나 기준일이 비어 있습니다.</div>{% endfor %}
+      </div></div>
+    <div class="box"><div class="box-h"><i class="bi bi-geo-alt text-primary"></i> 기관 정보</div>
+      <div class="box-b">
+        {% for a in pkg.agencies %}<div class="mini-note"><span class="flex-grow-1"><b>{{ a.name }}</b> <span class="pill c-gray">{{ AGENCY_KINDS[a.kind] }}</span>{% if a.client %} <span class="pill c-orange">{{ a.client.name }} 제휴</span>{% endif %}<br><span class="small text-muted">{{ a.address or '주소는 하이코리아에서 확인' }}{% if a.phone %} · {{ a.phone }}{% endif %}</span></span></div>
+        {% else %}<div class="small text-muted">묶을 기관이 없습니다. <a href="{{ url_for('reloc.agencies') }}">기관 정보</a>에서 추가하세요.</div>{% endfor %}
+        <div class="small text-muted mt-2">관할 출입국관서는 체류지 주소로 고릅니다. 방문 전 하이코리아에서 최신 주소·관할을 확인하세요.</div>
+      </div></div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/reloc.js') }}"></script>
+<script>
+document.getElementById("mailtoBtn").addEventListener("click", (e) => {
+  e.preventDefault();
+  const to = document.querySelector("[name=recipient]").value;
+  const url = "mailto:" + encodeURIComponent(to) + "?subject=" + encodeURIComponent(document.getElementById("pkgSubject").value) + "&body=" + encodeURIComponent(document.getElementById("pkgBody").value);
+  location.href = url;
+});
+</script>
+{% endblock %}

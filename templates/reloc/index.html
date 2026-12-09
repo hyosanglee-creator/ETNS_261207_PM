@@ -1,0 +1,119 @@
+{% extends 'base.html' %}
+{% from 'reloc/_macros.html' import dday_pill, phase_steps with context %}
+{% block page_title %}① 기한 대시보드{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <div class="eyebrow">D-day engine</div>
+    <h1>오늘 처리할 기한</h1>
+    <div class="sub">{{ today|d }} · 기한은 규칙으로 계산하고, 담당자가 날짜와 근거를 확인한 뒤 처리합니다.</div>
+  </div>
+  <div class="ms-auto d-flex flex-wrap gap-2 no-print">
+    <a class="btn btn-sm btn-outline-dark" href="{{ url_for('reloc.import_xlsx') }}"><i class="bi bi-upload"></i> 엑셀 가져오기</a>
+    <a class="btn btn-sm btn-outline-dark" href="{{ url_for('reloc.export_xlsx') }}"><i class="bi bi-file-earmark-spreadsheet"></i> 엑셀 내보내기</a>
+    <a class="btn btn-sm btn-outline-dark" href="{{ url_for('reloc.handover') }}" target="_blank"><i class="bi bi-printer"></i> 인수인계 보고서</a>
+  </div>
+</div>
+
+{% set cards = [
+  ('today', '오늘 마감', 'bi-alarm', summary.today, 'hot', '오늘이 기한인 일'),
+  ('week', '이번 주', 'bi-calendar-week', summary.week, 'warm', '7일 안에 돌아오는 기한'),
+  ('overdue', '지연', 'bi-exclamation-octagon', summary.overdue, 'hot', '기한이 지났는데 처리 안 됨'),
+  ('confirm', '확인 대기', 'bi-patch-question', summary.confirm, '', '120일 안 초안 기한'),
+] %}
+<div class="sum-cards">
+  {% for key, label, icon, num, tone, hint in cards %}
+  <a class="sum-card {{ 'on' if flt == key }} {{ tone if num }}" href="{{ url_for('reloc.index', f=('' if flt == key else key), scope=scope, client=client_id or '', q=q) }}">
+    <div class="lbl"><i class="bi {{ icon }}"></i> {{ label }}</div>
+    <div class="num">{{ num }}</div>
+    <div class="hint">{{ hint }}{% if key == 'confirm' and pending_docs %} · 서류 회신 대기 {{ pending_docs|length }}건{% endif %}</div>
+  </a>
+  {% endfor %}
+</div>
+
+{% if alerts %}
+<details class="box mb-3" {{ 'open' if summary.today or summary.overdue }}>
+  <summary class="box-h" style="cursor:pointer; list-style:none"><i class="bi bi-bell text-primary"></i> 오늘 알릴 기한 {{ alerts|length }}건 <span class="small text-muted fw-normal">120·60·30·7일 전 · 오늘 · 지연</span>
+    <button type="button" class="btn btn-sm btn-brand-soft ms-auto" data-copy="#todayText" onclick="event.preventDefault()"><i class="bi bi-clipboard"></i> 목록 복사</button></summary>
+  <div class="box-b today-list">
+    {% for d in alerts[:12] %}
+    <div class="it"><span class="dot {{ d.color }}"></span>
+      <a href="#" class="fw-bold text-reset" data-open-emp="{{ d.employee.id }}">{{ d.employee.name_ko }}</a>
+      <span>{{ d.rule.title }}</span>
+      <span class="text-muted small">{{ d.due|d }}</span>
+      <span class="ms-auto">{{ dday_pill(d.days_left, d.color) }}</span></div>
+    {% endfor %}
+    {% if alerts|length > 12 %}<div class="small text-muted pt-1">외 {{ alerts|length - 12 }}건</div>{% endif %}
+    <textarea id="todayText" class="d-none">{{ today_text }}</textarea>
+  </div>
+</details>
+{% endif %}
+
+<form class="d-flex flex-wrap align-items-center gap-2 mb-2 no-print" method="get">
+  <div class="seg">
+    {% if mine %}<a href="{{ url_for('reloc.index', scope='mine', f=flt, client=client_id or '', q=q) }}" class="{{ 'on' if scope == 'mine' }}">내 담당</a>{% endif %}
+    <a href="{{ url_for('reloc.index', scope='all', f=flt, client=client_id or '', q=q) }}" class="{{ 'on' if scope == 'all' }}">전체</a>
+  </div>
+  <input type="hidden" name="scope" value="{{ scope }}"><input type="hidden" name="f" value="{{ flt }}">
+  <select name="client" class="form-select form-select-sm" style="width:auto" onchange="this.form.submit()">
+    <option value="">모든 고객사</option>
+    {% for c in clients %}<option value="{{ c.id }}" {{ 'selected' if client_id == c.id }}>{{ c.name }}</option>{% endfor %}
+  </select>
+  <input name="q" value="{{ q }}" class="form-control form-control-sm" style="width:180px" placeholder="이름·사번 검색">
+  {% if flt or q or client_id %}<a class="small" href="{{ url_for('reloc.index', scope=scope) }}">필터 지우기</a>{% endif %}
+  <div class="ms-auto small text-muted d-flex gap-3">
+    <span><span class="dot green"></span> 여유</span><span><span class="dot orange"></span> 30일 이내</span>
+    <span><span class="dot red"></span> 7일 이내·지연</span><span><span class="dot gray"></span> 완료</span>
+  </div>
+</form>
+
+<div class="board-wrap">
+  <div class="brow head">
+    <div>사람 · 고객사 <span class="fw-normal">(가장 급한 사람이 위)</span></div>
+    <div class="h-phase">단계 (입국 전 → 출국)</div>
+    <div class="h-tl">
+      <div class="tl-axis">
+        {% set tpct = 30 / axis.span * 100 %}
+        {% for m, pct in months if (pct - tpct)|abs > 5 %}<span style="left: {{ pct }}%">{{ m.month }}월</span>{% endfor %}
+        <span class="t-today" style="left: {{ tpct }}%">오늘</span>
+      </div>
+    </div>
+    <div class="text-end">다음 기한</div>
+  </div>
+  {% for r in rows %}
+  {% set e = r.emp %}
+  <div class="brow {{ 'sel' if selected == e.id }}" data-open-emp="{{ e.id }}" tabindex="0">
+    <div class="min-w-0">
+      <div class="bname text-truncate">{{ e.name_ko }} {% if r.flags.overdue %}<i class="bi bi-exclamation-circle-fill text-danger small"></i>{% endif %}
+        <small class="text-truncate">{{ e.client.name if e.client else '고객사 없음' }} · {{ e.visa_type }} · {{ e.nationality }}</small></div>
+    </div>
+    <div class="phasebar-wrap">
+      {{ phase_steps(r.phase) }}
+      <div class="phasebar-lbl"><b>{{ phase_label(r.phase) }}</b>{% if r.cur_total %} · {{ r.cur_done }}/{{ r.cur_total }} 완료{% endif %}</div>
+    </div>
+    <div class="tl" title="오늘 −30일 ~ +180일">
+      <span class="today" style="left: {{ 30 / axis.span * 100 }}%"></span>
+      {% for d in r['items'] %}
+        {% set off = (d.due - axis.start).days %}
+        {% set pct = [[off / axis.span * 100, 0]|max, 100]|min %}
+        <span class="mk {{ d.color }} {{ 'next' if r.next and d.code == r.next.code }} {{ 'clip' if off < 0 or off > axis.span }}" style="left: {{ pct }}%" title="{{ d.rule.title }} · {{ d.due|d }}"></span>
+      {% endfor %}
+    </div>
+    <div class="bnext">
+      {% if r.next %}
+        <div class="t">{{ r.next.rule.title }}</div>
+        <div class="d">{{ r.next.due|d }} {{ dday_pill(r.next.days_left, r.next.color) }}</div>
+      {% else %}<span class="pill c-gray">열린 기한 없음</span>{% endif %}
+    </div>
+  </div>
+  {% else %}
+  <div class="empty"><i class="bi bi-check2-circle fs-3 d-block mb-1"></i>조건에 맞는 사람이 없습니다.</div>
+  {% endfor %}
+</div>
+<p class="small text-muted mt-2">줄을 누르면 오른쪽 패널에서 유의사항 · 현재 단계 체크리스트 · 기준일을 바로 처리할 수 있습니다. 단계의 일을 모두 마치면 다음 단계가 자동으로 열립니다.</p>
+
+<div class="offcanvas offcanvas-end rpanel" tabindex="-1" id="relocPanel" data-url="{{ url_for('reloc.panel', emp_id=0) }}">
+  <div id="relocPanelBody" class="h-100 d-flex flex-column"><div class="p-4 text-center text-muted small">불러오는 중…</div></div>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/reloc.js') }}"></script>{% endblock %}

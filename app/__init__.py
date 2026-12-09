@@ -121,6 +121,13 @@ def create_app(config_class=DevelopmentConfig):
 
         if not seed_if_empty():
             backfill()
+        from .reloc.seed import seed_reloc
+
+        try:
+            seed_reloc()
+        except Exception as e:  # noqa: BLE001  샘플 데이터 실패가 앱 시작을 막지 않게
+            db.session.rollback()
+            app.logger.warning("릴로케이션 샘플 데이터를 넣지 못했습니다: %s", e)
 
     _start_scheduler(app)
     return app
@@ -142,12 +149,11 @@ def _register_blueprints(app):
     from .cases.routes import bp as cases_bp
     from .clients.routes import bp as clients_bp
     from .employee.routes import bp as employee_bp
-    from .esrm.routes import bp as esrm_bp
-    from .gantt.routes import bp as gantt_bp
     from .laws.routes import bp as laws_bp
     from .lifecycle.routes import bp as lifecycle_bp
+    from .reloc.routes import bp as reloc_bp
 
-    for bp in (auth_bp, admin_bp, clients_bp, employee_bp, lifecycle_bp, gantt_bp, cases_bp, laws_bp, esrm_bp):
+    for bp in (auth_bp, admin_bp, clients_bp, employee_bp, lifecycle_bp, cases_bp, laws_bp, reloc_bp):
         app.register_blueprint(bp)
 
 
@@ -155,7 +161,7 @@ def _register_template_helpers(app):
     from .i18n import translate
     from .models import (
         BASE_DATE_TYPES, CHAT_TYPES, NOTE_IMPORTANCE, NOTE_KIND_ICONS, NOTE_KINDS, PRIORITY_LABELS, SITUATION_TYPES, STATUS_LABELS, STATUS_LABELS_EN,
-        VISA_LEAD_DAYS,
+        VISA_LEAD_DAYS, RELOC_PHASES, NOTE_TYPES, NOTE_TYPE_ICONS, REQUESTERS, CHANNELS,
     )
     from .direction import DIRECTIONS, direction_info
     from .utils import dday_label, get_lang, visa_level
@@ -181,6 +187,11 @@ def _register_template_helpers(app):
             "CHAT_TYPES": CHAT_TYPES,
             "NOTE_KIND_ICONS": NOTE_KIND_ICONS,
             "NOTE_IMPORTANCE": NOTE_IMPORTANCE,
+            "RELOC_PHASES": RELOC_PHASES,
+            "NOTE_TYPES": NOTE_TYPES,
+            "NOTE_TYPE_ICONS": NOTE_TYPE_ICONS,
+            "REQUESTERS": REQUESTERS,
+            "CHANNELS": CHANNELS,
             **_notification_context(),
         }
 
@@ -213,24 +224,13 @@ def _notification_context():
 
 def _nav_counts():
     """사이드바 숫자 배지: 처리할 일이 있는 메뉴만 표시"""
-    from .models import ChecklistItem, ChecklistTemplate, Employee, ESRMSyncLog, Inquiry, Playbook, Situation
-    from .services import recent_changes
+    from .models import Inquiry, PackageSend
 
     try:
-        mine = Employee.query.filter_by(is_active=True, manager_id=current_user.id)
-        emps = mine.all() or Employee.query.filter_by(is_active=True).all()
-        urgent = 0
-        for e in emps:
-            for i in e.checklist_items:
-                if i.status != "done" and (i.stage_id == e.current_stage_id or i.situation_id) and i.priority_level == "urgent":
-                    urgent += 1
+        pending_docs = sum(1 for p in PackageSend.query.filter_by(status="sent").all() if p.doc_counts.get("pending"))
         return {
-            "urgent": urgent,
-            "situations": Situation.query.filter(Situation.status != "closed").count(),
             "inquiries": Inquiry.query.filter_by(status="open").count(),
-            "review": ChecklistTemplate.query.filter_by(needs_review=True).count() + Playbook.query.filter_by(needs_review=True).count(),
-            "esrm": ESRMSyncLog.query.filter_by(status="failed", resolved=False).count(),
-            "changes": sum(1 for c in recent_changes(current_user.id) if c["type"] == "law" or c["new"]),
+            "packages": pending_docs,
             "clients": _client_alert_count(),
         }
     except Exception:  # noqa: BLE001
@@ -275,7 +275,12 @@ def _ensure_columns():
                             ("chat_id", "VARCHAR(200)"), ("direction", "VARCHAR(10) NOT NULL DEFAULT 'inbound'"),
                             ("country", "VARCHAR(50)")],
               "lifecycle_stages": [("direction", "VARCHAR(10) NOT NULL DEFAULT 'inbound'")],
-              "client_notes": [("cost", "INTEGER"), ("cost_paid", "BOOLEAN NOT NULL DEFAULT {false}")]}
+              "client_notes": [("cost", "INTEGER"), ("cost_paid", "BOOLEAN NOT NULL DEFAULT {false}")],
+              "notifications": [("dedupe_key", "VARCHAR(200)")],
+              "clients": [("visa_notice_days", "INTEGER"), ("housing_limit", "INTEGER"), ("cost_policy", "TEXT")]}
+    wanted["employees"] += [(c, "DATE") for c in ("ccvi_issue_date", "visa_issue_date", "planned_entry_date",
+                                                   "passport_expiry", "move_date", "lease_end", "planned_departure_date")]
+    wanted["employees"] += [("reloc_phase", "VARCHAR(10)"), ("contact_channel", "VARCHAR(10)")]
     from sqlalchemy import inspect as sa_inspect
 
     false = "0" if is_sqlite() else "false"
@@ -336,12 +341,12 @@ def _register_cli(app):
             db.metadata.drop_all(bind=conn)
             if is_sqlite():
                 conn.execute(text("PRAGMA foreign_keys=ON"))
-        mock = Path(app.instance_path) / "esrm_mock.json"
-        if mock.exists():
-            mock.unlink()
         db.create_all()
         setup_fts(app)
         seed_if_empty()
+        from .reloc.seed import seed_reloc
+
+        seed_reloc()
         print("DB 초기화 및 샘플 데이터 입력 완료")
 
 
@@ -357,15 +362,7 @@ def _start_scheduler(app):
         app.logger.warning("APScheduler 미설치: 주기 동기화를 사용하지 않습니다.")
         return
 
-    from .esrm.service import sync_all
     from .services import refresh_overdue
-
-    def job_sync():
-        with app.app_context():
-            try:
-                sync_all("scheduler")
-            finally:
-                db.session.remove()
 
     def job_overdue():
         with app.app_context():
@@ -375,8 +372,7 @@ def _start_scheduler(app):
                 db.session.remove()
 
     scheduler = BackgroundScheduler(daemon=True)
-    scheduler.add_job(job_sync, "interval", minutes=app.config["ESRM_SYNC_INTERVAL_MIN"], id="esrm_sync")
     scheduler.add_job(job_overdue, "cron", hour=0, minute=5, id="overdue_refresh")
     scheduler.start()
     app.extensions["scheduler"] = scheduler
-    app.logger.info("스케줄러 시작: ESRM %s분 주기", app.config["ESRM_SYNC_INTERVAL_MIN"])
+    app.logger.info("스케줄러 시작")

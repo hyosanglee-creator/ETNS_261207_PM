@@ -1,0 +1,6 @@
+{% set ep = request.endpoint or '' %}
+<div class="seg mb-3 no-print">
+  <a class="{{ 'on' if ep in ['reloc.packages_home', 'reloc.package', 'reloc.send_detail'] }}" href="{{ url_for('reloc.packages_home') }}"><i class="bi bi-send"></i> 보낸 안내·서류 회신</a>
+  <a class="{{ 'on' if ep == 'reloc.templates' }}" href="{{ url_for('reloc.templates') }}"><i class="bi bi-layout-text-sidebar"></i> 상황별 템플릿</a>
+  <a class="{{ 'on' if ep == 'reloc.agencies' }}" href="{{ url_for('reloc.agencies') }}"><i class="bi bi-buildings"></i> 기관 정보</a>
+</div>

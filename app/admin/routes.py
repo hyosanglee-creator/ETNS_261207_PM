@@ -1,7 +1,6 @@
 """관리자: 대시보드, 조직원 관리, CSV 가져오기·내보내기, 이력 검색, 문의 관리."""
 import csv
 import io
-import re
 from datetime import date, datetime, timedelta
 
 from flask import Blueprint, Response, abort, flash, jsonify, redirect, render_template, request, session, url_for
@@ -11,11 +10,11 @@ from sqlalchemy import func, or_
 from ..extensions import db
 from ..listeners import log_activity
 from ..models import (
-    CHAT_TYPES, PRIORITY_ORDER, VISA_LEAD_DAYS, VISA_TYPES, ActivityLog, Client, ChecklistItem, ChecklistTemplate, Document, Employee, Inquiry, Law, LifecycleStage,
-    Playbook, Situation, Task, User,
+    CHAT_TYPES, PRIORITY_ORDER, VISA_TYPES, ActivityLog, Client, ChecklistItem, ChecklistTemplate, Document, Employee, Inquiry, Law, LifecycleStage,
+    Playbook, Situation, User,
 )
 from ..services import (
-    create_employee, is_stage_complete, next_emp_no, next_stage, refresh_overdue, stage_progress,
+    create_employee, is_stage_complete, next_emp_no, next_stage, stage_progress,
 )
 from ..utils import admin_required, parse_date
 
@@ -57,245 +56,17 @@ def _sort_items(items):
                                         i.due_date or date.max))
 
 
-def journey_context(emp, stage_id=None, changes=None):
-    stages = LifecycleStage.query.filter_by(is_active=True).order_by(LifecycleStage.order_no).all()
-    view_stage = next((s for s in stages if s.id == stage_id), None) or emp.stage or (stages[0] if stages else None)
-    stage_stats = {s.id: stage_progress(emp, s.id) for s in stages}
-    items = [i for i in emp.checklist_items if i.stage_id == (view_stage.id if view_stage else None) and not i.situation_id]
-    is_current = view_stage is not None and view_stage.id == emp.current_stage_id
-    situation_items = [i for i in emp.checklist_items if i.situation_id and (i.status != "done" or i.situation.status != "closed")] if is_current else []
-    all_items = _sort_items(items + situation_items)
-    item_ids = {i.id for i in all_items}
-    tasks = [t for t in emp.tasks if t.checklist_item_id in item_ids
-             or (t.checklist_item_id is None and view_stage and t.stage_id == view_stage.id)]
-    tasks.sort(key=lambda t: (t.start_date, t.id))
-    from ..services import match_changes, recent_changes
-
-    if changes is None:
-        changes = recent_changes(current_user.id if current_user.is_authenticated else None)
-    item_changes = {i.id: match_changes(i, changes) for i in all_items}
-    used = {m["key"] for ms in item_changes.values() for m in ms}
-    changes_map = {c["key"]: c for c in changes if c["key"] in used}
-    item_new = {iid: any(changes_map[m["key"]]["new"] for m in ms) for iid, ms in item_changes.items()}
-    gantt = [{
-        "id": t.id, "name": re.sub(r"^\[[^\]]*\]\s*", "", t.name), "start": t.start_date.isoformat(),
-        "end": t.end_date.isoformat(), "progress": t.progress, "done": t.display_status == "done",
-        "dep": t.depends_on_id, "priority": t.checklist_item.priority_level if t.checklist_item else None,
-        "changes": item_changes.get(t.checklist_item_id, []),
-    } for t in tasks]
-    visa_days = emp.visa_dday
-    return {
-        "emp": emp, "stages": stages, "view_stage": view_stage, "is_current": is_current, "stage_stats": stage_stats,
-        "items": all_items, "gantt": gantt, "item_changes": item_changes, "changes_map": changes_map, "item_new": item_new, "summary": _emp_summary(emp), "visa_days": visa_days,
-        "visa_deadline": emp.visa_expiry - timedelta(days=VISA_LEAD_DAYS) if emp.visa_expiry else None,
-        "stage_complete": is_stage_complete(emp), "next_st": next_stage(emp.stage),
-        "open_situations": [s for s in Situation.query.filter_by(employee_id=emp.id).all() if s.status != "closed"],
-    }
-
-
 @bp.route("/dashboard")
 @admin_required
 def dashboard():
-    refresh_overdue()
-    mine_count = Employee.query.filter_by(is_active=True, manager_id=current_user.id).count()
-    scope = request.args.get("scope") or ("mine" if mine_count else "all")
-    q = Employee.query.filter_by(is_active=True)
-    if scope == "mine":
-        q = q.filter_by(manager_id=current_user.id)
-    client_f = request.args.get("client", "")
-    if client_f == "none":
-        q = q.filter(Employee.client_id.is_(None))
-    elif client_f.isdigit():
-        q = q.filter(Employee.client_id == int(client_f))
-    emps = q.order_by(Employee.name_ko).all()
-    stages = LifecycleStage.query.filter_by(is_active=True).order_by(LifecycleStage.order_no).all()
-    summaries = {e.id: _emp_summary(e) for e in emps}
-    # 고객사(대분류) -> 소속 직원
-    groups = [(country, [(c, sorted(members, key=lambda e: (-summaries[e.id]["urgent"], -summaries[e.id]["overdue"],
-                                                             e.name_ko)))
-                         for c, members in cgroups])
-              for country, cgroups in country_client_groups(emps)]
-    selected = request.args.get("emp", type=int)
-    if selected not in summaries:
-        ranked = sorted(emps, key=lambda e: (-summaries[e.id]["urgent"], -summaries[e.id]["overdue"], e.name_ko))
-        selected = ranked[0].id if ranked else None
-    kpi = {
-        "people": len(emps),
-        "urgent": sum(v["urgent"] for v in summaries.values()),
-        "overdue": sum(v["overdue"] for v in summaries.values()),
-        "visa": sum(1 for e in emps if e.visa_dday is not None and e.visa_dday <= VISA_LEAD_DAYS),
-    }
-    view = request.args.get("view") if request.args.get("view") in ("board", "tasks", "people") else (
-        "people" if request.args.get("emp") else "board")
-    flt = request.args.get("f", "")
-    inbox = _task_inbox(emps, flt) if view == "tasks" else None
-    board, pkpi = _people_board(emps, stages, summaries, flt) if view == "board" else (None, None)
-    kpi["open"] = sum(v["open"] for v in summaries.values())
-    all_open = [i for e in emps for i in _open_items(e)]
-    kpi["week"] = sum(1 for i in all_open if i.days_left is not None and 0 <= i.days_left <= 7)
-    kpi["visa_tasks"] = sum(1 for i in all_open if i.is_visa_related)
-    journeys = {}
-    if view == "people":
-        # 고객사(대분류) 안에 소속 직원 대시보드를 모두 펼쳐 보여 준다
-        from ..services import recent_changes
-
-        changes = recent_changes(current_user.id)
-        stage_q = request.args.get("stage", type=int)
-        for _, cgroups in groups:
-            for e in (e for _, members in cgroups for e in members):
-                journeys[e.id] = journey_context(e, stage_q if e.id == request.args.get("emp", type=int) else None,
-                                                 changes)
-    ctx = {}
-    board_groups = None
-    if board is not None:
-        order = {r["emp"].id: n for n, r in enumerate(board)}
-        by_id = {r["emp"].id: r for r in board}
-        board_groups = [(country, [(c, sorted((by_id[e.id] for e in members), key=lambda r: order[r["emp"].id]))
-                                   for c, members in cgroups])
-                        for country, cgroups in country_client_groups([r["emp"] for r in board])]
-    return render_template("admin/dashboard.html", groups=groups, summaries=summaries,
-                           selected=selected, scope=scope, mine_count=mine_count, kpi=kpi, j=ctx, view=view,
-                           flt=flt, inbox=inbox, board=board, board_groups=board_groups, pkpi=pkpi, stages=stages,
-                           journeys=journeys,
-                           clients=Client.query.filter_by(is_active=True).order_by(Client.name).all(), client_f=client_f)
-
-
-def country_client_groups(emps):
-    """[(파견 국가, [(고객사, 직원들)])]. Inbound 는 국가 구분 없이 [(None, 고객사 묶음)]"""
-    from ..direction import current_direction
-
-    if current_direction() != "outbound":
-        return [(None, client_groups(emps))] if emps else []
-    by_country = {}
-    for e in emps:
-        by_country.setdefault(e.country or "", []).append(e)
-    return [(country or "국가 미지정", client_groups(members))
-            for country, members in sorted(by_country.items(), key=lambda kv: (kv[0] == "", kv[0]))]
-
-
-def client_groups(emps):
-    """직원 목록을 고객사별로 묶는다: 필수·중요 표시가 있는 고객사 먼저, 미지정은 맨 뒤"""
-    buckets = {}
-    for e in emps:
-        buckets.setdefault(e.client_id, (e.client, []))[1].append(e)
-    rank = {"critical": 0, "high": 1}
-    return sorted(buckets.values(), key=lambda g: (g[0] is None, rank.get(g[0].alert_level, 2) if g[0] else 3,
-                                                   g[0].name if g[0] else ""))
-
-
-def _people_board(emps, stages, summaries, flt=""):
-    """직원별 대시보드: 한 사람당 가로 카드(이름 + 생애주기 단계 막대)"""
-    rows = []
-    for e in emps:
-        sm = summaries[e.id]
-        week = sum(1 for i in _open_items(e) if i.days_left is not None and 0 <= i.days_left <= 7)
-        visa_soon = e.visa_dday is not None and e.visa_dday <= VISA_LEAD_DAYS
-        rows.append({"emp": e, "sm": sm, "week": week, "visa_soon": visa_soon,
-                     "stats": {s.id: stage_progress(e, s.id) for s in stages}})
-    pkpi = {
-        "all": len(rows),
-        "urgent": sum(1 for r in rows if r["sm"]["urgent"]),
-        "overdue": sum(1 for r in rows if r["sm"]["overdue"]),
-        "week": sum(1 for r in rows if r["week"]),
-        "visa": sum(1 for r in rows if r["visa_soon"]),
-    }
-    if flt == "urgent":
-        rows = [r for r in rows if r["sm"]["urgent"]]
-    elif flt == "overdue":
-        rows = [r for r in rows if r["sm"]["overdue"]]
-    elif flt == "week":
-        rows = [r for r in rows if r["week"]]
-    elif flt == "visa":
-        rows = [r for r in rows if r["visa_soon"]]
-    rows.sort(key=lambda r: (-r["sm"]["overdue"], -r["sm"]["urgent"],
-                             r["emp"].visa_dday if r["emp"].visa_dday is not None else 9999, r["emp"].name_ko))
-    return rows, pkpi
-
-
-def _task_inbox(emps, flt=""):
-    """할 일 모아보기: 담당 직원들의 미완료 업무를 긴급도 묶음으로"""
-    from ..services import match_changes, recent_changes
-
-    items = [i for e in emps for i in _open_items(e)]
-    if flt == "urgent":
-        items = [i for i in items if i.priority_level == "urgent"]
-    elif flt == "overdue":
-        items = [i for i in items if i.display_status == "overdue"]
-    elif flt == "visa":
-        items = [i for i in items if i.is_visa_related]
-    elif flt == "week":
-        items = [i for i in items if i.days_left is not None and 0 <= i.days_left <= 7]
-    items = _sort_items(items)
-    changes = recent_changes(current_user.id)
-    item_changes = {i.id: match_changes(i, changes) for i in items}
-    used = {m["key"] for ms in item_changes.values() for m in ms}
-    buckets = [("overdue", "기한 지남", []), ("urgent", "긴급 · 3일 이내", []), ("week", "이번 주 (7일 이내)", []),
-               ("later", "이후", [])]
-    idx = {k: b for k, _, b in buckets}
-    for i in items:
-        d = i.days_left
-        if d is not None and d < 0:
-            idx["overdue"].append(i)
-        elif i.priority_level == "urgent":
-            idx["urgent"].append(i)
-        elif d is not None and d <= 7:
-            idx["week"].append(i)
-        else:
-            idx["later"].append(i)
-    return {"buckets": buckets, "total": len(items), "item_changes": item_changes,
-            "changes_map": {c["key"]: c for c in changes if c["key"] in used}}
-
-
-@bp.route("/dashboard/employee/<int:emp_id>")
-@admin_required
-def dashboard_employee(emp_id):
-    """선택한 직원의 생애주기 패널 (조각 HTML)"""
-    refresh_overdue()
-    emp = db.get_or_404(Employee, emp_id)
-    return render_template("admin/_journey.html", j=journey_context(emp, request.args.get("stage", type=int)))
+    """피벗 후 관리자 첫 화면은 릴로케이션 대시보드 (한 화면 + 오른쪽 패널)"""
+    return redirect(url_for("reloc.index", **request.args))
 
 
 @bp.route("/overview")
 @admin_required
 def overview():
-    refresh_overdue()
-    from ..esrm.service import sync_status
-
-    today = date.today()
-    stages = LifecycleStage.query.filter_by(is_active=True).order_by(LifecycleStage.order_no).all()
-    counts = dict(db.session.query(Employee.current_stage_id, func.count(Employee.id))
-                  .filter(Employee.is_active.is_(True)).group_by(Employee.current_stage_id).all())
-    active = Employee.query.filter_by(is_active=True)
-    visa_alerts = (active.filter(Employee.visa_expiry <= today + timedelta(days=90))
-                   .order_by(Employee.visa_expiry).all())
-    overdue = (ChecklistItem.query.join(Employee).filter(Employee.is_active.is_(True), ChecklistItem.status == "overdue")
-               .order_by(ChecklistItem.due_date).all())
-    week_end = today + timedelta(days=6 - today.weekday())
-    month_end = (today.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)
-
-    def due_items(end):
-        return (ChecklistItem.query.join(Employee).filter(
-            Employee.is_active.is_(True), ChecklistItem.status != "done",
-            ChecklistItem.due_date >= today, ChecklistItem.due_date <= end).order_by(ChecklistItem.due_date).all())
-
-    recent_logs = ActivityLog.query.order_by(ActivityLog.created_at.desc()).limit(10).all()
-    recent_laws = (Law.query.filter(Law.amended_on >= today - timedelta(days=90))
-                   .order_by(Law.amended_on.desc()).all())
-    review_count = (ChecklistTemplate.query.filter_by(needs_review=True).count()
-                    + Playbook.query.filter_by(needs_review=True).count())
-    inquiries = Inquiry.query.filter_by(status="open").order_by(Inquiry.created_at.desc()).all()
-    new_docs = Document.query.filter_by(reviewed=False).order_by(Document.uploaded_at.desc()).limit(10).all()
-    open_situations = Situation.query.filter(Situation.status != "closed").order_by(Situation.created_at.desc()).all()
-    from ..models import ESRMSyncLog
-
-    esrm_failed = (ESRMSyncLog.query.filter_by(status="failed", resolved=False)
-                   .order_by(ESRMSyncLog.synced_at.desc()).limit(5).all())
-    return render_template(
-        "admin/overview.html", stages=stages, counts=counts, total=active.count(), visa_alerts=visa_alerts,
-        overdue=overdue, week_items=due_items(week_end), month_items=due_items(month_end), recent_logs=recent_logs,
-        recent_laws=recent_laws, review_count=review_count, inquiries=inquiries, esrm=sync_status(),
-        esrm_failed=esrm_failed, new_docs=new_docs, open_situations=open_situations,
-    )
+    return redirect(url_for("reloc.index"))
 
 
 @bp.route("/api/stage-counts")

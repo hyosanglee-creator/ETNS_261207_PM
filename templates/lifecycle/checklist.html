@@ -7,7 +7,7 @@
   <div class="d-flex flex-wrap align-items-center gap-3 mt-3">
     <div class="flex-grow-1">현재 단계 <b>{{ emp.stage.name_ko if emp.stage else '-' }}</b> · {{ done }}/{{ total }} 완료 ({{ pct }}%)<div class="mt-1" style="max-width: 420px">{{ progress_bar(pct, 10) }}</div></div>
     <a href="{{ url_for('admin.employee_detail', emp_id=emp.id) }}" class="btn btn-sm btn-light"><i class="bi bi-person"></i> 직원 상세</a>
-    <a href="{{ url_for('gantt.employee_gantt', emp_id=emp.id) }}" class="btn btn-sm btn-light"><i class="bi bi-bar-chart-steps"></i> 간트차트</a>
+    <a href="{{ url_for('reloc.index', emp=emp.id) }}" class="btn btn-sm btn-light"><i class="bi bi-calendar-check"></i> 기한 보기</a>
     <form method="post" action="{{ url_for('lifecycle.advance', emp_id=emp.id) }}" class="d-flex gap-1" data-confirm="선택한 단계로 수동 전환할까요? 새 단계 체크리스트가 생성됩니다.">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <select name="stage_id" class="form-select form-select-sm">{% for s in stages if s.is_active %}<option value="{{ s.id }}" {{ 'selected' if next_st and s.id == next_st.id }}>{{ s.order_no }}. {{ s.name_ko }}</option>{% endfor %}</select>

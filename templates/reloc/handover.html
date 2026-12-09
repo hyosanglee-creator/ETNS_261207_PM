@@ -1,0 +1,28 @@
+{% extends 'base.html' %}
+{% from 'reloc/_macros.html' import dday_pill with context %}
+{% block page_title %}인수인계 보고서{% endblock %}
+{% block content %}
+<div class="report">
+  <div class="report-head">
+    <img src="{{ url_for('static', filename='img/etners-logo.png') }}" alt="etners" style="height:26px">
+    <div><div class="fw-bold fs-5">릴로케이션 인수인계 보고서</div><div class="small text-muted">{{ now|dt }} 기준 · {{ data|length }}명 · 작성 {{ current_user.display_name }}</div></div>
+    <div class="ms-auto d-flex gap-2 no-print">
+      {% if data|length != 1 %}<select class="form-select form-select-sm" style="width:auto" onchange="location.href='?manager='+this.value">
+        {% for m in managers %}<option value="{{ m.id }}" {{ 'selected' if request.args.get('manager', current_user.id|string) == m.id|string }}>{{ m.display_name }} 담당</option>{% endfor %}</select>{% endif %}
+      <button class="btn btn-sm btn-primary" onclick="print()"><i class="bi bi-printer"></i> 인쇄 · PDF</button>
+    </div>
+  </div>
+  {% for p in data %}{% set e = p.emp %}
+  <div class="report-person">
+    <h3>{{ e.name_ko }} <span class="fw-normal text-muted small">{{ e.name_en or '' }} · {{ e.emp_no }} · {{ e.nationality }} · {{ e.visa_type }} · {{ e.client.name if e.client else '-' }} · <b class="text-primary">{{ phase_label(p.phase) }}</b> · {{ '한국어' if e.language == 'ko' else 'English' }}{% if e.contact_channel %}/{{ CHANNELS.get(e.contact_channel) }}{% endif %}</span></h3>
+    <div class="cols">
+      <div><h6>유의사항</h6><ul>{% for n in p.cautions %}<li>{{ n.content }}</li>{% else %}<li class="text-muted">없음</li>{% endfor %}</ul></div>
+      <div><h6>다가오는 기한</h6><ul>{% for d in p.open %}<li>{{ d.rule.title }} {{ d.due|d }} {{ dday_pill(d.days_left, d.color) }} <span class="text-muted">{{ {'draft': '초안', 'confirmed': '확인 완료'}.get(d.status, '') }}</span></li>{% else %}<li class="text-muted">없음</li>{% endfor %}</ul></div>
+      <div><h6>요구사항 (반영 전)</h6><ul>{% for n in p.requests %}<li>{{ n.content }} <span class="text-muted">· {{ REQUESTERS.get(n.requester, '') }}</span></li>{% else %}<li class="text-muted">없음</li>{% endfor %}</ul></div>
+      <div><h6>다음 할 일</h6><ul>{% for n in p.nexts %}<li>{{ n.content }}{% if n.due_date %} <span class="text-muted">· {{ n.due_date|d }}</span>{% endif %}</li>{% else %}<li class="text-muted">없음</li>{% endfor %}</ul></div>
+      <div style="grid-column: 1 / -1"><h6>최근 처리 기록</h6><ul>{% for n in p.history %}<li>{{ n.noted_on|d }} {{ n.content }}</li>{% else %}<li class="text-muted">없음</li>{% endfor %}</ul></div>
+    </div>
+  </div>
+  {% else %}<div class="empty">담당 인원이 없습니다.</div>{% endfor %}
+</div>
+{% endblock %}

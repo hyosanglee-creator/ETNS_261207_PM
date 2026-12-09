@@ -1,0 +1,49 @@
+{% extends 'base.html' %}
+{% block page_title %}③ 기록 카드{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><div class="eyebrow">Record cards</div><h1>기록 카드</h1>
+    <div class="sub">통화·메일 메모를 붙여 넣으면 유의사항 · 요구사항 · 처리 기록 · 다음 할 일로 나눠 사람별로 쌓습니다. 유의사항과 언어 선호는 안내 묶음에 자동으로 반영됩니다.</div></div>
+  <div class="ms-auto d-flex gap-2">
+    <a class="btn btn-sm btn-outline-dark" href="{{ url_for('reloc.handover') }}" target="_blank"><i class="bi bi-printer"></i> 인수인계 보고서</a>
+    <a class="btn btn-sm btn-outline-dark" href="{{ url_for('reloc.export_xlsx') }}"><i class="bi bi-file-earmark-spreadsheet"></i> 엑셀</a>
+  </div>
+</div>
+
+<h2 class="h6 mb-2"><i class="bi bi-building text-primary"></i> 고객사 요구사항 카드</h2>
+<div class="person-grid mb-4">
+  {% for c in clients %}
+  <a class="pcard" href="{{ url_for('reloc.client_card', cid=c.id) }}">
+    <div class="d-flex align-items-center gap-2"><b>{{ c.name }}</b>{% if c.alert_level == 'critical' %}<span class="pill c-red">중요 {{ c.alerts|length }}</span>{% endif %}</div>
+    <div class="small text-muted mt-1">재직 {{ c.employees|selectattr('is_active')|list|length }}명 · 계약 {{ c.contract_end|d }}</div>
+    <div class="counts">
+      {% if c.visa_notice_days %}<span class="pill c-orange">만료 {{ c.visa_notice_days }}일 전 통보</span>{% endif %}
+      {% if c.housing_limit %}<span class="pill c-gray">주택 월 {{ c.housing_limit|won }}</span>{% endif %}
+      {% if c.open_notes %}<span class="pill c-gray">요구사항 {{ c.open_notes|length }}</span>{% endif %}
+    </div>
+  </a>
+  {% endfor %}
+</div>
+
+<div class="d-flex align-items-center gap-2 mb-2">
+  <h2 class="h6 m-0"><i class="bi bi-person-vcard text-primary"></i> 사람 카드</h2>
+  <form class="ms-auto" method="get"><input name="q" value="{{ q }}" class="form-control form-control-sm" placeholder="이름·사번·국적 검색"></form>
+</div>
+<div class="person-grid">
+  {% for e in emps %}{% set s = stats.get(e.id, {}) %}
+  <a class="pcard" href="{{ url_for('reloc.person', emp_id=e.id) }}">
+    <div class="d-flex align-items-start gap-2">
+      <div class="min-w-0"><b>{{ e.name_ko }}</b> <span class="text-muted small">{{ e.name_en or '' }}</span>
+        <div class="small text-muted">{{ e.client.name if e.client else '-' }} · {{ e.visa_type }} · {{ phase_label(e.reloc_phase) if e.reloc_phase else '' }}</div></div>
+      <span class="ms-auto pill c-gray">{{ 'KO' if e.language == 'ko' else 'EN' }}</span>
+    </div>
+    <div class="counts">
+      {% if s.caution %}<span class="pill c-orange"><i class="bi bi-pin-angle-fill"></i> 유의 {{ s.caution }}</span>{% endif %}
+      {% if s.request %}<span class="pill c-gray">요구 {{ s.request }}</span>{% endif %}
+      {% if s.next %}<span class="pill c-green">할 일 {{ s.next }}</span>{% endif %}
+      {% if s.last %}<span class="small text-muted ms-auto">최근 {{ s.last|d }}</span>{% else %}<span class="small text-muted">기록 없음</span>{% endif %}
+    </div>
+  </a>
+  {% endfor %}
+</div>
+{% endblock %}

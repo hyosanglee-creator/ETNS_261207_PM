@@ -1,0 +1,16 @@
+<form method="post" action="{{ url_for('reloc.agencies') }}" class="box-b">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="id" value="{{ a.id if a else '' }}">
+  <div class="row g-2">
+    <div class="col-md-2"><label class="form-label small">종류</label><select name="kind" class="form-select form-select-sm">{% for k, v in AGENCY_KINDS.items() %}<option value="{{ k }}" {{ 'selected' if a and a.kind == k }}>{{ v }}</option>{% endfor %}</select></div>
+    <div class="col-md-3"><label class="form-label small">이름</label><input name="name" class="form-control form-control-sm" value="{{ a.name if a else '' }}" required></div>
+    <div class="col-md-3"><label class="form-label small">영문 이름</label><input name="name_en" class="form-control form-control-sm" value="{{ a.name_en if a and a.name_en else '' }}"></div>
+    <div class="col-md-2"><label class="form-label small">전화</label><input name="phone" class="form-control form-control-sm" value="{{ a.phone if a and a.phone else '' }}"></div>
+    <div class="col-md-2"><label class="form-label small">고객사 제휴</label><select name="client_id" class="form-select form-select-sm"><option value="">공통</option>{% for c in clients %}<option value="{{ c.id }}" {{ 'selected' if a and a.client_id == c.id }}>{{ c.name }}</option>{% endfor %}</select></div>
+    <div class="col-md-5"><label class="form-label small">주소</label><input name="address" class="form-control form-control-sm" value="{{ a.address if a and a.address else '' }}"></div>
+    <div class="col-md-3"><label class="form-label small">관할 키워드 (쉼표)</label><input name="region" class="form-control form-control-sm" value="{{ a.region if a and a.region else '' }}" placeholder="안산,시흥"></div>
+    <div class="col-md-4"><label class="form-label small">예약 방법</label><input name="booking" class="form-control form-control-sm" value="{{ a.booking if a and a.booking else '' }}"></div>
+    <div class="col-md-12"><label class="form-label small">준비물·참고</label><input name="prep" class="form-control form-control-sm" value="{{ a.prep if a and a.prep else '' }}"></div>
+  </div>
+  <div class="d-flex gap-2 mt-2"><button class="btn btn-primary btn-sm">저장</button>
+    {% if a %}<button name="delete" value="1" class="btn btn-outline-danger btn-sm ms-auto" onclick="return confirm('이 기관을 삭제할까요?')">삭제</button>{% endif %}</div>
+</form>

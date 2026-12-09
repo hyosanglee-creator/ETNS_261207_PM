@@ -3,8 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}{{ _('외국인 임직원 생애주기 관리') }}{% endblock %}</title>
-  <link href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" rel="stylesheet">
+  <title>{% block title %}etners {{ _('릴로케이션') }}{% endblock %}</title>
+  <link rel="preload" href="{{ url_for('static', filename='fonts/Pretendard-Medium.subset.woff2') }}" as="font" type="font/woff2" crossorigin>
+  <link rel="icon" href="{{ url_for('static', filename='img/etners-logo.png') }}">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
   <link href="{{ url_for('static', filename='css/app.css') }}" rel="stylesheet">
@@ -17,42 +18,37 @@
 <div class="app-shell">
   <aside class="offcanvas-lg offcanvas-start sidebar" tabindex="-1" id="sidebar">
     <div class="offcanvas-header d-lg-none">
-      <span class="brand-word">etners</span>
-      <button type="button" class="btn-close btn-close-white" data-bs-dismiss="offcanvas" data-bs-target="#sidebar"></button>
+      <img src="{{ url_for('static', filename='img/etners-logo.png') }}" alt="etners" height="26">
+      <button type="button" class="btn-close" data-bs-dismiss="offcanvas" data-bs-target="#sidebar"></button>
     </div>
     <div class="sidebar-inner">
-      <a class="brand" href="{{ url_for('auth.index') }}"><span class="brand-word">etners</span><span class="brand-sub">{{ _('외국인 임직원 생애주기 관리') if DIR.code == 'inbound' else '해외 파견 임직원 생애주기 관리' }}</span></a>
-      {% if current_user.is_authenticated and current_user.role == 'admin' %}
-      <div class="dir-switch" role="group" aria-label="Inbound / Outbound">
-        {% for code, d in DIRECTIONS.items() %}
-        <a href="{{ url_for('auth.set_direction', code=code) }}" class="{{ 'on' if DIR.code == code }}" title="{{ d.title }}"><i class="bi {{ d.icon }}"></i> {{ d.label }}<small>{{ d.title }}</small></a>
-        {% endfor %}
-      </div>
-      {% endif %}
+      <a class="brand" href="{{ url_for('auth.index') }}"><img src="{{ url_for('static', filename='img/etners-logo.png') }}" alt="etners"><span class="brand-sub">{{ _('외국인 임직원 릴로케이션 업무') }}</span></a>
       {% set ep = request.endpoint or '' %}
       <nav class="nav flex-column">
       {% if current_user.role == 'admin' %}
+        {% set mains = [
+          ('reloc.index', '1', '기한 대시보드', '오늘 처리할 기한', ['reloc.index', 'reloc.panel', 'reloc.import'], None),
+          ('reloc.packages_home', '2', '안내 묶음', '상황별 원클릭 패키지', ['reloc.package', 'reloc.send', 'reloc.templates', 'reloc.agencies'], nav_counts.get('packages')),
+          ('reloc.cards', '3', '기록 카드', '사람·고객사 카드', ['reloc.cards', 'reloc.person', 'reloc.classify', 'reloc.client', 'reloc.handover', 'clients.'], nav_counts.get('clients')),
+        ] %}
+        <div class="nav-main">
+        {% for endpoint, num, label, desc, prefixes, count in mains %}
+          {% set active = namespace(v=false) %}
+          {% for p in prefixes %}{% if ep.startswith(p) %}{% set active.v = true %}{% endif %}{% endfor %}
+          <a class="nav-link {{ 'active' if active.v }}" href="{{ url_for(endpoint) }}"><span class="nav-num">{{ num }}</span><span class="flex-grow-1">{{ _(label) }}<span class="nav-desc">{{ _(desc) }}</span></span>{% if count %}<span class="nav-count">{{ count }}</span>{% endif %}</a>
+        {% endfor %}
+        </div>
         {% set menus = [
-          ('업무', None, None, None, None),
-          ('clients.index', 'bi-building', '고객사', ['clients.'], nav_counts.get('clients')),
-          ('admin.dashboard', 'bi-check2-square', '대시보드·생애주기', ['admin.dashboard', 'admin.overview', 'lifecycle.'], nav_counts.get('urgent')),
-          ('laws.situations', 'bi-life-preserver', '상황 대응', ['laws.situation'], nav_counts.get('situations')),
-          ('gantt.index', 'bi-bar-chart-steps', '간트차트', ['gantt.'], None),
-          ('admin.inquiries', 'bi-chat-dots', '문의', ['admin.inquir'], nav_counts.get('inquiries')),
-          ('참고', None, None, None, None),
-          ('cases.index', 'bi-journal-text', '사례', ['cases.'], None),
-          ('laws.laws', 'bi-bank', '법령', ['laws.law', 'laws.review', 'laws.collect', 'laws.playbook'], nav_counts.get('review')),
           ('관리', None, None, None, None),
+          ('admin.inquiries', 'bi-chat-dots', '직원 문의', ['admin.inquir'], nav_counts.get('inquiries')),
           ('admin.employees', 'bi-people', '조직원', ['admin.employee'], None),
-          ('esrm.index', 'bi-arrow-left-right', 'ESRM', ['esrm.'], nav_counts.get('esrm')),
-          ('admin.logs', 'bi-clock-history', '이력', ['admin.logs'], None),
+          ('admin.logs', 'bi-clock-history', '변경 이력', ['admin.logs'], None),
         ] %}
       {% else %}
         {% set menus = [
           ('employee.dashboard', 'bi-speedometer2', '대시보드', ['employee.dashboard'], None),
           ('employee.profile', 'bi-person-badge', '내 정보', ['employee.profile'], None),
           ('employee.checklist', 'bi-check2-square', '내 체크리스트', ['employee.checklist'], None),
-          ('employee.schedule', 'bi-bar-chart-steps', '내 일정', ['gantt.', 'employee.schedule'], None),
           ('employee.inquiries', 'bi-chat-dots', '문의', ['employee.inquir'], None),
         ] %}
       {% endif %}
@@ -69,7 +65,6 @@
   <div class="main">
     <header class="topbar">
       <button class="btn btn-outline-secondary btn-sm d-lg-none" data-bs-toggle="offcanvas" data-bs-target="#sidebar" aria-label="menu"><i class="bi bi-list"></i></button>
-      {% if current_user.is_authenticated and current_user.role == 'admin' %}<span class="dir-badge dir-{{ DIR.code }}" title="{{ DIR.title }}"><i class="bi {{ DIR.icon }}"></i> {{ DIR.label }}</span>{% endif %}
       <div class="fw-semibold text-truncate">{% block page_title %}{% endblock %}</div>
       <div class="ms-auto d-flex align-items-center gap-2">
         {% if current_user.role == 'admin' %}
@@ -142,9 +137,10 @@
       <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
     </div>
     <div class="modal-body p-0">
+      {% set dl_ = notif_unread|selectattr('kind', 'equalto', 'deadline')|list %}
       {% set cases_ = notif_unread|selectattr('kind', 'in', ['case_new', 'case_updated'])|list %}
       {% set laws_ = notif_unread|selectattr('kind', 'in', ['law_amended', 'law_new'])|list %}
-      {% for label, group, icon in [('법령·규제 변경', laws_, 'bi-bank'), ('새로운·수정된 사례', cases_, 'bi-journal-text')] if group %}
+      {% for label, group, icon in [('다가오는 기한 (120·60·30·7일 전·지연)', dl_, 'bi-alarm'), ('법령·규제 변경', laws_, 'bi-bank'), ('새로운·수정된 사례', cases_, 'bi-journal-text')] if group %}
         <div class="px-3 pt-3 pb-1 small fw-bold text-muted"><i class="bi {{ icon }}"></i> {{ label }} ({{ group|length }})</div>
         {% for n in group[:6] %}
         <a class="notif-item unread" href="{{ url_for('admin.notification_go', nid=n.id) }}">

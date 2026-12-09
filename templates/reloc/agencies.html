@@ -1,0 +1,24 @@
+{% extends 'base.html' %}
+{% block page_title %}② 기관 정보{% endblock %}
+{% block content %}
+<div class="page-head"><div><div class="eyebrow">Agencies</div><h1>기관 정보</h1>
+  <div class="sub">관할 출입국관서(체류지 주소의 키워드로 자동 선택) · 고객사 제휴 병원·부동산 · 긴급 연락처. 샘플 주소는 가상이며, 실제 사용 전 최신 정보로 확인하세요.</div></div></div>
+{% include 'reloc/_pkg_nav.html' %}
+<div class="board-wrap mb-3">
+  <div class="brow head" style="grid-template-columns: 110px 1.3fr 1.6fr 1fr 70px"><div>종류</div><div>이름 · 고객사</div><div>주소 · 관할 키워드</div><div>예약 · 준비</div><div></div></div>
+  {% for a in agencies %}
+  <details class="border-bottom">
+    <summary class="brow" style="grid-template-columns: 110px 1.3fr 1.6fr 1fr 70px; border:0">
+      <div><span class="pill c-gray">{{ AGENCY_KINDS.get(a.kind, a.kind) }}</span></div>
+      <div class="bname">{{ a.name }}<small>{{ a.client.name ~ ' 제휴' if a.client else '공통' }}{% if a.phone %} · {{ a.phone }}{% endif %}</small></div>
+      <div class="small">{{ a.address or '-' }}<br><span class="text-muted">{{ a.region or '' }}</span></div>
+      <div class="small text-truncate">{{ a.booking or '' }}</div>
+      <div class="text-end small text-primary">수정</div>
+    </summary>
+    {% with a=a %}{% include 'reloc/_agency_form.html' %}{% endwith %}
+  </details>
+  {% endfor %}
+</div>
+<div class="box"><div class="box-h"><i class="bi bi-plus-circle text-primary"></i> 기관 추가</div>
+  {% with a=None %}{% include 'reloc/_agency_form.html' %}{% endwith %}</div>
+{% endblock %}

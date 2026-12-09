@@ -1,0 +1,59 @@
+{% extends 'base.html' %}
+{% block page_title %}③ 기록 붙여넣기 · {{ emp.name_ko }}{% endblock %}
+{% block content %}
+<div class="page-head"><div><div class="eyebrow">Paste &amp; classify</div><h1>기록 붙여넣기 <span class="text-muted fw-normal fs-5">· {{ emp.name_ko }}</span></h1>
+  <div class="sub">통화 메모·메일 내용을 그대로 붙여 넣으면 한 문장씩 나눠 분류합니다. 분류는 초안이며, 확인·수정한 뒤 저장합니다. 개인 민감정보(여권번호·계좌 등)는 붙여 넣지 마세요.</div></div>
+  <a class="btn btn-sm btn-light ms-auto" href="{{ url_for('reloc.person', emp_id=emp.id) }}"><i class="bi bi-arrow-left"></i> 사람 카드</a></div>
+<div class="row g-3">
+  <div class="col-lg-5">
+    <form method="post" class="box">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="box-b">
+        <textarea name="text" class="form-control" rows="14" placeholder="예) 오늘 통화함. 오전에는 통화가 어렵고 영어 메일이 편하다고 함. 배우자 비자도 같이 알아봐 달라고 요청. 다음 주까지 재직증명서 보내기.">{{ text }}</textarea>
+        <button class="btn btn-primary btn-sm mt-2"><i class="bi bi-magic"></i> 분류하기</button>
+      </div>
+    </form>
+  </div>
+  <div class="col-lg-7">
+    {% if rows %}
+    <form method="post" class="box">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="step" value="save"><input type="hidden" name="count" value="{{ rows|length }}"><input type="hidden" name="method" value="{{ method }}">
+      <div class="box-h"><i class="bi bi-list-check text-primary"></i> 분류 초안 {{ rows|length }}건
+        <span class="pill {{ 'c-orange' if method == 'ai' else 'c-gray' }} ms-2">{{ 'AI 분류' if method == 'ai' else '규칙(키워드) 분류' }}</span></div>
+      <div class="box-b">
+        <div class="d-flex gap-2 mb-2 small align-items-center">기록일 <input type="date" name="noted_on" class="form-control form-control-sm" style="width:auto" value="{{ today.isoformat() }}">
+          경로 <select name="channel" class="form-select form-select-sm" style="width:auto">{% for k, v in CHANNELS.items() %}<option value="{{ k }}" {{ 'selected' if k == channel }}>{{ v }}</option>{% endfor %}</select></div>
+        {% for r in rows %}
+        <div class="ncard {{ r.note_type }}">
+          <input type="checkbox" class="form-check-input mt-2" name="keep_{{ loop.index0 }}" value="1" checked title="저장할 항목">
+          <div class="flex-grow-1">
+            <input name="content_{{ loop.index0 }}" class="form-control form-control-sm mb-1" value="{{ r.content }}">
+            <div class="d-flex flex-wrap gap-1">
+              <select name="type_{{ loop.index0 }}" class="form-select form-select-sm type-sel" style="width:auto">{% for k, v in NOTE_TYPES.items() %}<option value="{{ k }}" {{ 'selected' if k == r.note_type }}>{{ v }}</option>{% endfor %}</select>
+              <select name="req_{{ loop.index0 }}" class="form-select form-select-sm" style="width:auto">{% for k, v in REQUESTERS.items() %}<option value="{{ k }}" {{ 'selected' if k == r.requester }}>{{ v }}</option>{% endfor %}</select>
+              <input type="date" name="due_{{ loop.index0 }}" class="form-control form-control-sm" style="width:auto" value="{{ r.due_date.isoformat() if r.due_date else '' }}" title="기한">
+            </div>
+          </div>
+        </div>
+        {% endfor %}
+        {% if prefs %}
+        <div class="pin-box mt-2"><div class="ph"><i class="bi bi-person-gear"></i> 사람 카드에 반영할 선호 (안내 묶음에 자동 반영)</div>
+          {% if prefs.language %}<label class="d-block small"><input type="checkbox" class="form-check-input" name="apply_language" value="{{ prefs.language }}" checked> 안내 언어 → {{ '한국어' if prefs.language == 'ko' else 'English' }}</label>{% endif %}
+          {% if prefs.contact_channel %}<label class="d-block small"><input type="checkbox" class="form-check-input" name="apply_channel" value="{{ prefs.contact_channel }}" checked> 선호 연락 수단 → {{ CHANNELS[prefs.contact_channel] }}</label>{% endif %}
+        </div>
+        {% endif %}
+        <button class="btn btn-primary btn-sm mt-2"><i class="bi bi-save"></i> 확인하고 저장</button>
+      </div>
+    </form>
+    {% elif text %}<div class="empty">나눌 문장을 찾지 못했습니다.</div>
+    {% else %}<div class="box"><div class="box-b small text-muted">
+      <b>분류 기준</b><br>
+      · <b>유의사항</b>: 연락 시간·언어 선호, 건강·종교·식단 등 앞으로 늘 조심할 점 → 사람 카드·패널 맨 위에 고정<br>
+      · <b>요구사항</b>: 본인·가족·고객사 HR 이 요청한 것 → 반영 상태 관리<br>
+      · <b>처리 기록</b>: 이미 한 일<br>
+      · <b>다음 할 일</b>: 담당자가 할 일 (날짜 표현이 있으면 기한으로)<br>
+      AI_API_KEY 가 설정된 서버에서는 Claude 가 분류하고, 없으면 키워드 규칙으로 분류합니다.</div></div>{% endif %}
+  </div>
+</div>
+{% endblock %}

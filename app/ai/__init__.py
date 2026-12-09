@@ -17,6 +17,9 @@ class AIAdvisor(ABC):
     @abstractmethod
     def recommend_path(self, situation, playbook, cases, laws) -> str: ...
 
+    def classify_notes(self, text: str) -> list:
+        return []
+
 
 class NullAdvisor(AIAdvisor):
     enabled = False
@@ -26,6 +29,29 @@ class NullAdvisor(AIAdvisor):
 
     def recommend_path(self, situation, playbook, cases, laws):
         return ""
+
+
+NOTE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "items": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "note_type": {"type": "string", "enum": ["caution", "request", "history", "next"]},
+                    "content": {"type": "string"},
+                    "requester": {"type": "string", "enum": ["self", "family", "client_hr", "manager"]},
+                    "due_hint": {"type": "string"},
+                },
+                "required": ["note_type", "content", "requester", "due_hint"],
+                "additionalProperties": False,
+            },
+        }
+    },
+    "required": ["items"],
+    "additionalProperties": False,
+}
 
 
 class ClaudeAdvisor(AIAdvisor):
@@ -57,6 +83,47 @@ class ClaudeAdvisor(AIAdvisor):
         if response.stop_reason == "refusal":
             return ""
         return "".join(b.text for b in response.content if b.type == "text")
+
+    def classify_notes(self, text):
+        """기록 붙여넣기 → 유의사항·요구사항·처리 기록·다음 할 일 (구조화 출력). 실패하면 [] → 규칙 분류로 대체"""
+        import json
+
+        import anthropic
+
+        system = (
+            "당신은 외국인 임직원 릴로케이션 담당자의 기록 정리를 돕습니다. 붙여 넣은 통화·메일 메모를 한 가지 사실씩 나눠 분류하세요.\n"
+            "- caution(유의사항): 앞으로 응대할 때 늘 조심할 점. 연락 방법·시간·언어 선호, 건강·종교·식단, 민감한 사정\n"
+            "- request(요구사항): 본인·가족·고객사가 해 달라고 한 것\n"
+            "- history(처리 기록): 이미 한 일, 있었던 일\n"
+            "- next(다음 할 일): 담당자가 앞으로 해야 할 일\n"
+            "requester 는 말한 사람(self 본인, family 가족, client_hr 고객사 인사 담당, manager 담당자 본인 메모)입니다. "
+            "due_hint 에는 원문에 날짜 표현이 있으면 그대로(예: '12월 20일', '다음 주'), 없으면 빈 문자열을 넣으세요. "
+            "content 는 원문의 뜻을 바꾸지 말고 한국어 한 문장으로 쓰세요. 날짜를 계산하거나 지어내지 마세요."
+        )
+        try:
+            response = self.client.beta.messages.create(
+                model=self.model,
+                max_tokens=4000,
+                system=system,
+                betas=["server-side-fallback-2026-07-01"],
+                fallbacks="default",
+                output_config={"effort": "low", "format": {"type": "json_schema", "schema": NOTE_SCHEMA}},
+                messages=[{"role": "user", "content": text}],
+            )
+        except anthropic.APIStatusError as e:
+            current_app.logger.warning("AI 분류 오류(%s): %s", e.status_code, e.message)
+            return []
+        except anthropic.APIConnectionError:
+            current_app.logger.warning("AI 분류 연결 실패")
+            return []
+        if response.stop_reason in ("refusal", "max_tokens"):
+            return []
+        raw = next((b.text for b in response.content if b.type == "text"), "")
+        try:
+            items = json.loads(raw).get("items", [])
+        except (ValueError, AttributeError):
+            return []
+        return [i for i in items if isinstance(i, dict) and i.get("content")]
 
     def summarize(self, text):
         return self._ask(

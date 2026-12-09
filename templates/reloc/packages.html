@@ -1,0 +1,57 @@
+{% extends 'base.html' %}
+{% block page_title %}② 안내 묶음{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><div class="eyebrow">One-click package</div><h1>안내 묶음</h1>
+    <div class="sub">사람과 상황을 고르면 서류 체크리스트 · 한/영 안내문 · 기관 주소 · 관련 기한이 한 번에 만들어집니다. 담당자가 확인한 뒤에만 기록됩니다.</div></div>
+</div>
+{% include 'reloc/_pkg_nav.html' %}
+
+<div class="box mb-3">
+  <div class="box-h"><i class="bi bi-lightning-charge text-primary"></i> 새 안내 묶음 만들기</div>
+  <form class="box-b" method="get" id="pkgStart">
+    <div class="row g-2 align-items-end">
+      <div class="col-md-4"><label class="form-label small">사람</label>
+        <select class="form-select" id="pkgEmp" required>
+          {% for e in people %}<option value="{{ e.id }}">{{ e.name_ko }} · {{ e.client.name if e.client else '-' }} · {{ e.visa_type }}</option>{% endfor %}
+        </select></div>
+      <div class="col-md-8"><label class="form-label small">상황</label>
+        <div class="tpl-grid">
+          {% for t in tpls %}<a href="#" class="tpl-card" data-t="{{ t.code }}"><i class="bi {{ t.icon }}"></i> {{ t.title }}</a>{% endfor %}
+        </div></div>
+    </div>
+  </form>
+</div>
+
+<div class="d-flex align-items-center gap-2 mb-2">
+  <h2 class="h6 m-0">보낸 기록</h2>
+  <div class="seg ms-2">
+    <a href="{{ url_for('reloc.packages_home') }}" class="{{ 'on' if not status }}">전체</a>
+    <a href="{{ url_for('reloc.packages_home', status='pending') }}" class="{{ 'on' if status == 'pending' }}">서류 회신 대기</a>
+    <a href="{{ url_for('reloc.packages_home', status='rework') }}" class="{{ 'on' if status == 'rework' }}">보완 요청</a>
+  </div>
+</div>
+<div class="board-wrap">
+  {% for s in sends %}
+  {% set c = s.doc_counts %}
+  <a class="brow text-reset" style="grid-template-columns: 1.6fr 1fr 1fr 1.2fr" href="{{ url_for('reloc.send_detail', sid=s.id) }}">
+    <div class="bname">{{ s.title }}<small>{{ s.recipient or '수신자 미기재' }} · {{ {'ko': '한국어', 'en': 'English', 'both': '한/영'}[s.language] }}</small></div>
+    <div class="small">{{ s.sent_at|dt }}<br><span class="text-muted">{{ s.sender.display_name if s.sender else '' }} 확인·발송</span></div>
+    <div class="small">서류 {{ s.docs|length }}건</div>
+    <div class="text-end">
+      {% if c.pending %}<span class="pill c-orange">회신 대기 {{ c.pending }}</span>{% endif %}
+      {% if c.rework %}<span class="pill c-red">보완 요청 {{ c.rework }}</span>{% endif %}
+      {% if c.ok %}<span class="pill c-green">확인 완료 {{ c.ok }}</span>{% endif %}
+    </div>
+  </a>
+  {% else %}<div class="empty">아직 보낸 안내 묶음이 없습니다.</div>{% endfor %}
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+document.querySelectorAll("#pkgStart .tpl-card").forEach((a) => a.addEventListener("click", (e) => {
+  e.preventDefault();
+  location.href = "{{ url_for('reloc.package', emp_id=0) }}".replace(/0$/, document.getElementById("pkgEmp").value) + "?t=" + a.dataset.t;
+}));
+</script>
+{% endblock %}
