@@ -14,7 +14,8 @@ from flask_login import current_user
 from ..extensions import db
 from ..models import (
     AGENCY_KINDS, CHANNELS, DOC_CHECKS, DOC_REVIEW_STATUS, NOTE_TYPES, RELOC_PHASE_CODES, RELOC_PHASES, REQUESTERS,
-    Agency, Client, DeadlineCheck, Employee, PackageSend, PackageTemplate, PersonNote, User,
+    HOUSING_CATEGORIES, HOUSING_STATUS,
+    Agency, Client, DeadlineCheck, Employee, HousingPreset, HousingReq, PackageSend, PackageTemplate, PersonNote, User, housing_presets, housing_summary,
 )
 from ..utils import admin_required, parse_date
 from . import engine, packages, records
@@ -27,7 +28,8 @@ bp = Blueprint("reloc", __name__, url_prefix="/reloc")
 def _ctx():
     return {"phase_label": engine.phase_label, "KIND_LABELS": KIND_LABELS, "BASE_FIELDS": BASE_FIELDS,
             "DOC_REVIEW_STATUS": DOC_REVIEW_STATUS, "AGENCY_KINDS": AGENCY_KINDS, "ALERT_DAYS": ALERT_DAYS,
-            "RELOC_PHASE_CODES": RELOC_PHASE_CODES}
+            "RELOC_PHASE_CODES": RELOC_PHASE_CODES, "HOUSING_CATEGORIES": HOUSING_CATEGORIES,
+            "housing_presets": housing_presets, "HOUSING_STATUS": HOUSING_STATUS, "housing_summary": housing_summary}
 
 
 def _people(scope=None, client_id=None):
@@ -223,6 +225,132 @@ def package_send(emp_id):
     db.session.commit()
     flash("발송 기록을 남겼습니다. 서류가 돌아오면 원본과 대조해 확인 완료·보완 요청을 표시하세요.", "success")
     return redirect(url_for("reloc.send_detail", sid=send.id))
+
+
+# ---------------------------------------------------------------- 집 계약: 직원별 집·인테리어 요구사항
+def _housing_back(emp):
+    nxt = request.form.get("next") or ""
+    if nxt.startswith("/reloc/"):
+        return redirect(nxt + "#housing")
+    return redirect(url_for("reloc.package", emp_id=emp.id, t="HOUSING") + "#housing")
+
+
+def _won(v):
+    v = (v or "").replace(",", "").replace("원", "").strip()
+    return int(v) if v.isdigit() else None
+
+
+@bp.route("/person/<int:emp_id>/housing", methods=["POST"])
+@admin_required
+def housing_add(emp_id):
+    """요구사항 추가: 직접 입력 1건 또는 자주 쓰는 항목(여러 개) 한 번에"""
+    emp = _emp(emp_id)
+    cat = request.form.get("category") if request.form.get("category") in HOUSING_CATEGORIES else "other"
+    must = request.form.get("must", "1") == "1"
+    have = {r.content for r in emp.housing_reqs}
+    presets = {p.content: p.category for p in HousingPreset.query.filter_by(is_active=True)}
+    items = [x.strip() for x in request.form.getlist("preset") if x.strip()]
+    if request.form.get("content", "").strip():
+        items.append(request.form["content"].strip()[:200])
+    added = 0
+    for text in items:
+        if text in have:
+            continue
+        pcat = presets.get(text, cat)
+        db.session.add(HousingReq(employee_id=emp.id, category=pcat, content=text, must=must,
+                                  cost=_won(request.form.get("cost")) if len(items) == 1 else None,
+                                  payer=request.form.get("payer") if request.form.get("payer") in ("company", "self") else "company",
+                                  created_by=current_user.id))
+        have.add(text)
+        added += 1
+    db.session.commit()
+    flash(f"집 요구사항 {added}건을 추가했습니다." if added else "추가할 새 항목이 없습니다.", "success" if added else "info")
+    return _housing_back(emp)
+
+
+@bp.route("/housing/<int:rid>", methods=["POST"])
+@admin_required
+def housing_update(rid):
+    """상태(확인 전/충족/불가)·필수·메모·비용 변경. fetch 요청이면 요약 JSON 을 돌려준다."""
+    r = db.get_or_404(HousingReq, rid)
+    f = request.form
+    if f.get("delete"):
+        emp = r.employee
+        db.session.delete(r)
+        db.session.commit()
+        if request.headers.get("X-Requested-With") == "fetch":
+            return {"ok": True, "deleted": True, "summary": housing_summary(emp)}
+        flash("항목을 지웠습니다.", "success")
+        return _housing_back(emp)
+    if f.get("status") in HOUSING_STATUS:
+        r.status = f["status"]
+        r.checked_by, r.checked_at = (None, None) if r.status == "pending" else (current_user.id, datetime.now())
+    if "memo" in f:
+        r.memo = f.get("memo", "").strip()[:300] or None
+    if "must" in f:
+        r.must = f.get("must") == "1"
+    if "cost" in f:
+        r.cost = _won(f.get("cost"))
+    if f.get("payer") in ("company", "self"):
+        r.payer = f["payer"]
+    if f.get("content", "").strip():
+        r.content = f["content"].strip()[:200]
+    if f.get("category") in HOUSING_CATEGORIES:
+        r.category = f["category"]
+    db.session.commit()
+    if request.headers.get("X-Requested-With") == "fetch":
+        return {"ok": True, "status": r.status, "summary": housing_summary(r.employee),
+                "checked": f"{r.checker.name if r.checker else ''} {r.checked_at:%m-%d %H:%M}" if r.checked_at else ""}
+    return _housing_back(r.employee)
+
+
+@bp.route("/housing/presets", methods=["GET", "POST"])
+@admin_required
+def housing_presets_page():
+    """자주 쓰는 집 요구사항 관리: 추가 · 이름/분류/순서 수정 · 숨김 · 삭제"""
+    if request.method == "POST":
+        f = request.form
+        act = f.get("action")
+        if act == "add":
+            cat = f.get("category") if f.get("category") in HOUSING_CATEGORIES else "other"
+            names = [x.strip()[:200] for x in f.get("content", "").replace("\r", "").split("\n") if x.strip()]
+            have = {p.content for p in HousingPreset.query.filter_by(category=cat)}
+            last = db.session.query(db.func.max(HousingPreset.order_no)).scalar() or 0
+            n = 0
+            for name in names:
+                if name not in have:
+                    n += 1
+                    db.session.add(HousingPreset(category=cat, content=name, order_no=last + n))
+            db.session.commit()
+            flash(f"{n}개 항목을 추가했습니다." if n else "이미 있는 항목입니다.", "success" if n else "info")
+        else:
+            p = db.get_or_404(HousingPreset, f.get("id", type=int))
+            if act == "delete":
+                db.session.delete(p)
+                flash(f"'{p.content}' 항목을 지웠습니다. 이미 직원에게 추가된 요구사항은 그대로 남습니다.", "success")
+            elif act == "toggle":
+                p.is_active = not p.is_active
+            elif act in ("up", "down"):
+                same = HousingPreset.query.filter_by(category=p.category).order_by(HousingPreset.order_no, HousingPreset.id).all()
+                i = same.index(p)
+                j = i - 1 if act == "up" else i + 1
+                if 0 <= j < len(same):
+                    for k, x in enumerate(same):
+                        x.order_no = k
+                    same[i].order_no, same[j].order_no = j, i
+            elif act == "save":
+                if f.get("content", "").strip():
+                    p.content = f["content"].strip()[:200]
+                if f.get("category") in HOUSING_CATEGORIES:
+                    p.category = f["category"]
+                flash("저장했습니다.", "success")
+            db.session.commit()
+        return redirect(url_for("reloc.housing_presets_page", _anchor=f"cat-{f.get('category') or ''}"))
+    rows = {k: [] for k in HOUSING_CATEGORIES}
+    for p in HousingPreset.query.order_by(HousingPreset.order_no, HousingPreset.id):
+        rows.setdefault(p.category, []).append(p)
+    used = dict(db.session.query(HousingReq.content, db.func.count(HousingReq.id)).group_by(HousingReq.content).all())
+    return render_template("reloc/housing_presets.html", rows=rows, used=used)
 
 
 @bp.route("/sends/<int:sid>")

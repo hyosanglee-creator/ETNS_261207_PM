@@ -17,6 +17,13 @@
     <div class="pin-box"><div class="ph"><i class="bi bi-pin-angle-fill"></i> 유의사항 (맨 위 고정)</div>
       <ul>{% for n in cautions %}<li>{{ n.content }} <span class="small text-muted">· {{ REQUESTERS.get(n.requester, '') }} · {{ n.noted_on|d }}</span></li>{% endfor %}</ul></div>
     {% endif %}
+    {% set hs = housing_summary(emp) %}
+    <a class="hb-mini text-reset mb-3" href="{{ url_for('reloc.package', emp_id=emp.id, t='HOUSING') }}#housing">
+      <i class="bi bi-house-heart text-primary"></i> <b>집·인테리어 요구사항</b>
+      {% if hs.total %}<span class="hb-mini-bar"><span class="ok" style="width: {{ hs.ok * 100 / hs.total }}%"></span><span class="no" style="width: {{ hs.no * 100 / hs.total }}%"></span></span>
+      <span class="small">{{ hs.ok }}/{{ hs.total }} 충족{% if hs.no %} · <span class="text-danger">불가 {{ hs.no }}</span>{% endif %}</span>
+      {% if hs.must_open %}<span class="pill c-red">필수 미충족 {{ hs.must_open }}</span>{% endif %}{% else %}<span class="small text-muted">없음</span>{% endif %}
+      <span class="ms-auto small text-primary">관리 →</span></a>
     <form method="post" action="{{ url_for('reloc.note_add', emp_id=emp.id) }}" class="box mb-3">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <div class="box-b">

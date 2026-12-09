@@ -646,3 +646,46 @@ def test_demo_dates_one_overdue_rest_about_a_week(app):
                  for d in engine.deadlines_for(e) if not d.missing and not d.done and d.days_left <= 30]
         assert sum(d.days_left < 0 for d in open_) == 1
         assert all(d.days_left >= 5 for d in open_ if d.days_left >= 0)
+
+
+def test_housing_requirements_board(app, client):
+    from app.models import Employee, HousingPreset, HousingReq
+
+    login(client, "admin", "manager1")
+    with app.app_context():
+        emp = Employee.query.filter_by(emp_no="EMP001").first()
+        eid = emp.id
+        assert HousingPreset.query.count() > 10  # 기본 항목이 들어가 있음
+    html = client.get(f"/reloc/package/{eid}?t=HOUSING").get_data(as_text=True)
+    assert 'id="housing"' in html and "자주 쓰는 항목 편집" in html and "세탁기" in html
+    # 자주 쓰는 항목 여러 개 + 직접 입력
+    client.post(f"/reloc/person/{eid}/housing", data={"preset": ["세탁기", "침대"], "must": "1"})
+    client.post(f"/reloc/person/{eid}/housing", data={"content": "욕조 있는 집", "category": "other", "must": "0", "cost": "1,000,000"})
+    client.post(f"/reloc/person/{eid}/housing", data={"preset": ["세탁기"]})  # 중복은 무시
+    with app.app_context():
+        reqs = HousingReq.query.filter_by(employee_id=eid).order_by(HousingReq.id).all()
+        assert [r.content for r in reqs] == ["세탁기", "침대", "욕조 있는 집"]
+        assert reqs[0].category == "appliance" and reqs[2].cost == 1000000 and not reqs[2].must
+        rid = reqs[1].id
+    r = client.post(f"/reloc/housing/{rid}", data={"status": "no", "memo": "침대 대신 매트리스 지원"},
+                    headers={"X-Requested-With": "fetch"}).get_json()
+    assert r["status"] == "no" and r["summary"]["no"] == 1 and r["summary"]["must_open"] == 2
+    client.post(f"/reloc/housing/{rid}", data={"content": "퀸 침대"}, headers={"X-Requested-With": "fetch"})
+    # 안내문 본문에 확인 결과가 들어간다 + 패널·사람 카드 요약
+    html = client.get(f"/reloc/package/{eid}?t=HOUSING&lang=ko").get_data(as_text=True)
+    assert "요청하신 집 요구사항 확인 결과" in html and "✕ 퀸 침대" in html
+    assert "필수 미충족 2" in client.get(f"/reloc/panel/{eid}").get_data(as_text=True)
+    assert "집·인테리어 요구사항" in client.get(f"/reloc/person/{eid}").get_data(as_text=True)
+    assert client.post(f"/reloc/housing/{rid}", data={"delete": "1"}, headers={"X-Requested-With": "fetch"}).get_json()["deleted"]
+    # 담당자가 자주 쓰는 항목을 관리
+    client.post("/reloc/housing/presets", data={"action": "add", "category": "appliance", "content": "식기세척기\n건조기"})
+    with app.app_context():
+        p = HousingPreset.query.filter_by(content="식기세척기").first()
+        assert p and HousingPreset.query.filter_by(content="건조기").count() == 1
+        pid = p.id
+    client.post("/reloc/housing/presets", data={"action": "save", "id": pid, "content": "식기세척기(빌트인)", "category": "appliance"})
+    client.post("/reloc/housing/presets", data={"action": "toggle", "id": pid})
+    assert "식기세척기(빌트인)" not in client.get(f"/reloc/package/{eid}?t=HOUSING").get_data(as_text=True).split('class="hb-presets"')[1]
+    client.post("/reloc/housing/presets", data={"action": "delete", "id": pid})
+    with app.app_context():
+        assert HousingPreset.query.get(pid) is None

@@ -99,6 +99,17 @@
   {% endfor %}
   {% endif %}
 
+  {% set hs = housing_summary(emp) %}
+  <div class="sec-t"><i class="bi bi-house-heart text-primary"></i> 집·인테리어 요구사항 <span class="line"></span></div>
+  <a class="hb-mini text-reset" href="{{ url_for('reloc.package', emp_id=emp.id, t='HOUSING') }}#housing">
+    {% if hs.total %}
+    <span class="hb-mini-bar"><span class="ok" style="width: {{ hs.ok * 100 / hs.total }}%"></span><span class="no" style="width: {{ hs.no * 100 / hs.total }}%"></span></span>
+    <span class="small"><b>{{ hs.ok }}/{{ hs.total }}</b> 충족{% if hs.pending %} · 확인 전 {{ hs.pending }}{% endif %}{% if hs.no %} · <span class="text-danger">불가 {{ hs.no }}</span>{% endif %}</span>
+    {% if hs.must_open %}<span class="pill c-red ms-auto">필수 미충족 {{ hs.must_open }}</span>{% else %}<span class="pill c-green ms-auto">필수 충족</span>{% endif %}
+    {% else %}<span class="small text-muted">등록된 요구사항이 없습니다. 눌러서 추가 →</span>{% endif %}
+  </a>
+  {% for r in emp.housing_reqs if r.must and r.status != 'ok' %}{% if loop.index <= 3 %}<div class="small text-muted ms-1">· {{ r.content }} <b class="{{ 'text-danger' if r.status == 'no' else '' }}">{{ HOUSING_STATUS[r.status] }}</b>{% if r.memo %} — {{ r.memo }}{% endif %}</div>{% endif %}{% endfor %}
+
   {% if sends %}
   <div class="sec-t"><i class="bi bi-send text-primary"></i> 최근 보낸 안내 <span class="line"></span></div>
   {% for s in sends %}

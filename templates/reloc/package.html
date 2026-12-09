@@ -15,6 +15,8 @@
   {% for t in tpls %}<a class="tpl-card py-1 {{ 'on' if t.code == tpl.code }}" href="{{ url_for('reloc.package', emp_id=emp.id, t=t.code) }}"><i class="bi {{ t.icon }}"></i> {{ t.title }}</a>{% endfor %}
 </div>
 
+{% if tpl.code == 'HOUSING' %}{% include 'reloc/_housing.html' %}{% endif %}
+
 <div class="row g-3">
   <div class="col-lg-8">
     <form method="post" action="{{ url_for('reloc.package_send', emp_id=emp.id) }}" class="box">
@@ -77,6 +79,7 @@
 {% endblock %}
 {% block scripts %}
 <script src="{{ url_for('static', filename='js/reloc.js') }}"></script>
+<script src="{{ url_for('static', filename='js/housing.js') }}"></script>
 <script>
 document.getElementById("mailtoBtn").addEventListener("click", (e) => {
   e.preventDefault();

@@ -1,0 +1,48 @@
+{% extends 'base.html' %}
+{% block page_title %}② 안내 묶음 · 집 요구사항 항목 관리{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><div class="eyebrow">Housing requirements</div><h1>자주 쓰는 집 요구사항</h1>
+    <div class="sub">집 계약 화면에서 버튼 한 번으로 추가하는 항목입니다. 담당자가 직접 추가·수정·순서 변경·숨김·삭제할 수 있습니다. 지워도 이미 직원에게 추가된 요구사항은 남습니다.</div></div>
+  <a class="btn btn-sm btn-light ms-auto" href="javascript:history.back()"><i class="bi bi-arrow-left"></i> 집 계약으로 돌아가기</a>
+</div>
+<div class="row g-3">
+  <div class="col-lg-8">
+    {% for k, (lbl, ic) in HOUSING_CATEGORIES.items() %}
+    <div class="box mb-3" id="cat-{{ k }}">
+      <div class="box-h"><i class="bi {{ ic }} text-primary"></i> {{ lbl }} <span class="small text-muted fw-normal">{{ rows[k]|length }}개</span></div>
+      <div class="box-b p-0">
+        {% for p in rows[k] %}
+        <form method="post" class="hp-row {{ 'off' if not p.is_active }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="id" value="{{ p.id }}">
+          <span class="hp-order">
+            <button name="action" value="up" class="btn btn-sm btn-light" title="위로" {{ 'disabled' if loop.first }}><i class="bi bi-chevron-up"></i></button>
+            <button name="action" value="down" class="btn btn-sm btn-light" title="아래로" {{ 'disabled' if loop.last }}><i class="bi bi-chevron-down"></i></button>
+          </span>
+          <input name="content" class="form-control form-control-sm" value="{{ p.content }}" aria-label="항목 이름">
+          <select name="category" class="form-select form-select-sm" style="width:auto" aria-label="분류">{% for kk, (ll, ii) in HOUSING_CATEGORIES.items() %}<option value="{{ kk }}" {{ 'selected' if kk == p.category }}>{{ ll }}</option>{% endfor %}</select>
+          <span class="small text-muted text-nowrap" title="이 항목을 쓰는 직원 요구사항 수">사용 {{ used.get(p.content, 0) }}</span>
+          <button name="action" value="save" class="btn btn-sm btn-outline-dark">저장</button>
+          <button name="action" value="toggle" class="btn btn-sm btn-light" title="{{ '다시 보이기' if not p.is_active else '버튼에서 숨기기' }}"><i class="bi {{ 'bi-eye-slash' if not p.is_active else 'bi-eye' }}"></i></button>
+          <button name="action" value="delete" class="btn btn-sm btn-light text-danger" onclick="return confirm('\'{{ p.content }}\' 항목을 지울까요?')" title="삭제"><i class="bi bi-trash"></i></button>
+        </form>
+        {% else %}<div class="small text-muted p-3">항목이 없습니다.</div>{% endfor %}
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  <div class="col-lg-4">
+    <form method="post" class="box position-sticky" style="top: 1rem">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="add">
+      <div class="box-h"><i class="bi bi-plus-circle text-primary"></i> 항목 추가</div>
+      <div class="box-b">
+        <label class="form-label small">분류</label>
+        <select name="category" class="form-select form-select-sm mb-2">{% for k, (lbl, ic) in HOUSING_CATEGORIES.items() %}<option value="{{ k }}">{{ lbl }}</option>{% endfor %}</select>
+        <label class="form-label small">항목 (한 줄에 하나씩, 여러 개 가능)</label>
+        <textarea name="content" class="form-control form-control-sm mb-2" rows="5" placeholder="식기세척기&#10;베란다 확장&#10;붙박이장" required></textarea>
+        <button class="btn btn-primary btn-sm w-100"><i class="bi bi-plus-lg"></i> 추가</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}

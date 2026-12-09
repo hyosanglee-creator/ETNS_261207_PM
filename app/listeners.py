@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from .extensions import db
 from .models import (
     ActivityLog, Agency, Case, ChecklistItem, Client, ClientNote, DeadlineCheck, Employee, Law, LifecycleStage, PackageSend,
-    PackageTemplate, PersonNote, Playbook, Task, STATUS_LABELS,
+    HousingPreset, HousingReq, PackageTemplate, PersonNote, Playbook, Task, STATUS_LABELS,
 )
 from .utils import current_change_info
 
@@ -25,6 +25,8 @@ TRACKED = {
     PackageSend: "package_send",
     PackageTemplate: "package_template",
     Agency: "agency",
+    HousingReq: "housing_req",
+    HousingPreset: "housing_preset",
 }
 IGNORE_FIELDS = {"created_at", "updated_at", "id"}
 
@@ -32,7 +34,7 @@ ENTITY_LABELS = {
     "employee": "직원", "checklist_item": "체크리스트", "task": "업무", "case": "사례",
     "law": "법령", "playbook": "플레이북", "client": "고객사", "client_note": "고객사 요청·계약",
     "deadline": "기한", "person_note": "사람 카드 기록", "package_send": "안내 묶음", "package_template": "패키지 템플릿",
-    "agency": "기관",
+    "agency": "기관", "housing_req": "집 요구사항", "housing_preset": "집 요구사항 기본 항목",
 }
 FIELD_LABELS = {
     "name_ko": "이름", "name_en": "영문 이름", "nationality": "국적", "department": "부서", "position": "직급",
@@ -50,6 +52,7 @@ FIELD_LABELS = {
     "planned_departure_date": "출국 예정일", "reloc_phase": "릴로케이션 단계", "contact_channel": "선호 연락 수단",
     "visa_notice_days": "만료 통보 일수", "housing_limit": "주택 지원 한도", "cost_policy": "비용 정책", "note_type": "분류",
     "requester": "요청자", "docs": "서류", "rule_code": "기한 규칙", "contract_end": "계약 만료일", "name": "이름", "description": "설명",
+    "must": "필수 여부", "payer": "비용 부담", "category": "분류",
 }
 
 
@@ -59,7 +62,9 @@ def _fmt(field, value):
     if isinstance(value, (date, datetime)):
         return value.isoformat()[:10]
     if field == "status":
-        return STATUS_LABELS.get(value, value)
+        from .models import HOUSING_STATUS
+
+        return STATUS_LABELS.get(value, HOUSING_STATUS.get(value, value))
     if field == "current_stage_id":
         st = db.session.get(LifecycleStage, value) if value else None
         return st.name_ko if st else str(value)
@@ -103,6 +108,8 @@ def _label(obj, etype):
         return obj.name
     if etype == "person_note":
         return (obj.content or "")[:30]
+    if etype in ("housing_req", "housing_preset"):
+        return obj.content
     return ""
 
 

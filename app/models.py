@@ -786,3 +786,84 @@ class PackageSend(TimestampMixin, db.Model):
         for d in self.docs or []:
             out[d.get("status", "pending")] = out.get(d.get("status", "pending"), 0) + 1
         return out
+
+
+# 집 계약: 외국인 임직원 본인의 집·인테리어 요구사항 (고객사 요건과 별도)
+HOUSING_CATEGORIES = {
+    "furniture": ("가구", "bi-lamp"),
+    "appliance": ("가전", "bi-plug"),
+    "interior": ("인테리어", "bi-palette"),
+    "facility": ("설비·생활", "bi-wifi"),
+    "location": ("위치·환경", "bi-geo-alt"),
+    "other": ("기타", "bi-three-dots"),
+}
+HOUSING_PRESETS = {
+    "furniture": ["침대", "책상·의자", "옷장", "식탁", "소파"],
+    "appliance": ["냉장고", "세탁기", "에어컨", "전자레인지", "건조기"],
+    "interior": ["도배·장판 새로", "암막 커튼", "조명 교체", "방충망", "도어락"],
+    "facility": ["인터넷(와이파이)", "주차 1대", "엘리베이터", "보일러 점검", "가스레인지"],
+    "location": ["회사까지 30분 이내", "지하철역 가까이", "반려동물 가능", "1층 제외", "조용한 동네"],
+    "other": [],
+}
+HOUSING_STATUS = {"pending": "확인 전", "ok": "충족", "no": "불가"}
+
+
+class HousingPreset(TimestampMixin, db.Model):
+    """담당자가 관리하는 '자주 쓰는 집 요구사항' 목록 (분류별 빠른 추가 버튼)"""
+    __tablename__ = "housing_presets"
+    id = db.Column(db.Integer, primary_key=True)
+    category = db.Column(db.String(20), default="other", nullable=False)
+    content = db.Column(db.String(200), nullable=False)
+    order_no = db.Column(db.Integer, default=0, nullable=False)
+    is_active = db.Column(db.Boolean, default=True, nullable=False)
+
+
+def housing_presets():
+    """분류 → [항목] (사용 중인 것만, 순서대로)"""
+    out = {k: [] for k in HOUSING_CATEGORIES}
+    for p in HousingPreset.query.filter_by(is_active=True).order_by(HousingPreset.order_no, HousingPreset.id):
+        out.setdefault(p.category, []).append(p.content)
+    return out
+
+
+class HousingReq(TimestampMixin, db.Model):
+    """직원별 집·인테리어 요구사항 체크 항목: 필수/희망, 확인 전/충족/불가(사유·대안), 비용·부담 주체"""
+    __tablename__ = "housing_reqs"
+    id = db.Column(db.Integer, primary_key=True)
+    employee_id = db.Column(db.Integer, db.ForeignKey("employees.id", ondelete="CASCADE"), nullable=False, index=True)
+    category = db.Column(db.String(20), default="other", nullable=False)
+    content = db.Column(db.String(200), nullable=False)
+    must = db.Column(db.Boolean, default=True, nullable=False)  # 필수(True) / 희망(False)
+    status = db.Column(db.String(10), default="pending", nullable=False)  # pending / ok / no
+    memo = db.Column(db.String(300))  # 불가 사유·대안, 확인 내용
+    cost = db.Column(db.Integer)  # 예상 비용(원)
+    payer = db.Column(db.String(10), default="company")  # company / self
+    checked_by = db.Column(db.Integer, db.ForeignKey("users.id"))
+    checked_at = db.Column(db.DateTime)
+    created_by = db.Column(db.Integer, db.ForeignKey("users.id"))
+
+    employee = db.relationship("Employee", backref=db.backref("housing_reqs", cascade="all, delete-orphan",
+                                                              order_by="HousingReq.id"))
+    checker = db.relationship("User", foreign_keys=[checked_by])
+
+    @property
+    def category_label(self):
+        return HOUSING_CATEGORIES.get(self.category, HOUSING_CATEGORIES["other"])[0]
+
+    @property
+    def category_icon(self):
+        return HOUSING_CATEGORIES.get(self.category, HOUSING_CATEGORIES["other"])[1]
+
+
+def housing_summary(emp):
+    """집 요구사항 요약: 전체·충족·불가·확인 전, 필수 미충족, 회사 부담 비용 합계"""
+    reqs = list(emp.housing_reqs or [])
+    out = {"total": len(reqs), "ok": 0, "no": 0, "pending": 0, "must_open": 0, "cost_company": 0, "cost_self": 0}
+    for r in reqs:
+        out[r.status] = out.get(r.status, 0) + 1
+        if r.must and r.status != "ok":
+            out["must_open"] += 1
+        if r.cost and r.status != "no":
+            out["cost_company" if r.payer != "self" else "cost_self"] += r.cost
+    out["pct"] = round(out["ok"] * 100 / out["total"]) if out["total"] else 0
+    return out

@@ -133,6 +133,13 @@ def create_app(config_class=DevelopmentConfig):
         except Exception as e:  # noqa: BLE001
             db.session.rollback()
             app.logger.warning("시연용 기한을 정리하지 못했습니다: %s", e)
+        try:
+            from .reloc.seed import seed_housing
+
+            seed_housing()
+        except Exception as e:  # noqa: BLE001
+            db.session.rollback()
+            app.logger.warning("집 요구사항 기본 목록을 넣지 못했습니다: %s", e)
 
     _start_scheduler(app)
     return app
@@ -353,6 +360,9 @@ def _register_cli(app):
 
         seed_reloc()
         rebalance_demo_dates()
+        from .reloc.seed import seed_housing
+
+        seed_housing()
         print("DB 초기화 및 샘플 데이터 입력 완료")
 
 

@@ -6,7 +6,7 @@
 from collections import defaultdict
 from datetime import date
 
-from ..models import Agency, PersonNote
+from ..models import HOUSING_STATUS, Agency, PersonNote
 from .engine import deadlines_for
 
 EMERGENCY = [("119", "화재·구급 / Fire & Ambulance"), ("112", "경찰 / Police"),
@@ -118,6 +118,17 @@ def build(emp, tpl, lang=None):
                     parts.append(("    예약: " if lg == "ko" else "    Booking: ") + a.booking)
                 if a.prep:
                     parts.append(("    준비: " if lg == "ko" else "    Bring: ") + a.prep)
+        if tpl.code == "HOUSING" and emp.housing_reqs:
+            mark = {"ok": "✓", "no": "✕", "pending": "…"}
+            st_en = {"ok": "confirmed", "no": "not possible", "pending": "checking"}
+            parts += ["", "■ 요청하신 집 요구사항 확인 결과" if lg == "ko" else "■ Your housing requests"]
+            for r in sorted(emp.housing_reqs, key=lambda x: (not x.must, x.id)):
+                st = HOUSING_STATUS[r.status] if lg == "ko" else st_en[r.status]
+                tag = ("필수" if r.must else "희망") if lg == "ko" else ("must" if r.must else "nice to have")
+                line = f"  {mark[r.status]} {r.content} ({tag}) — {st}"
+                if r.memo and r.status != "pending":
+                    line += f": {r.memo}"
+                parts.append(line)
         if tpl.code == "HOSPITAL":
             parts += ["", "■ 응급 연락처" if lg == "ko" else "■ Emergency"]
             parts += [f"  - {n}: {label}" for n, label in EMERGENCY]

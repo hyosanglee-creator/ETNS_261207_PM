@@ -1,0 +1,75 @@
+{# 집·인테리어 요구사항 체크 보드. emp 필요. 화면 어디서든 include 가능 (JS: static/js/housing.js) #}
+{% set hs = housing_summary(emp) %}
+{% set presets = housing_presets() %}
+{% set have = emp.housing_reqs|map(attribute='content')|list %}
+<section class="hb box mb-3" id="housing" data-emp="{{ emp.id }}">
+  <div class="box-h hb-head">
+    <i class="bi bi-house-heart text-primary"></i> {{ emp.name_ko }} 님 집·인테리어 요구사항
+    <span class="small text-muted fw-normal">본인 요청 · 고객사 요건과 별도</span>
+    <a class="ms-auto small text-muted" href="{{ url_for('reloc.housing_presets_page') }}" title="아래 '자주 쓰는 항목' 버튼 목록을 추가·수정·삭제"><i class="bi bi-pencil-square"></i> 자주 쓰는 항목 편집</a>
+  </div>
+  <div class="box-b">
+    {# 요약: 한눈에 #}
+    <div class="hb-sum">
+      <div class="hb-prog">
+        <div class="hb-prog-top"><b class="js-hs-ok">{{ hs.ok }}</b> / <span class="js-hs-total">{{ hs.total }}</span> 충족 <span class="js-hs-pct text-muted">({{ hs.pct }}%)</span></div>
+        <div class="hb-bar"><span class="ok js-bar-ok" style="width: {{ (hs.ok * 100 / hs.total) if hs.total else 0 }}%"></span><span class="no js-bar-no" style="width: {{ (hs.no * 100 / hs.total) if hs.total else 0 }}%"></span></div>
+      </div>
+      <div class="hb-chip no"><span class="js-hs-no">{{ hs.no }}</span> 불가</div>
+      <div class="hb-chip must {{ 'on' if hs.must_open }}"><i class="bi bi-exclamation-circle-fill"></i> 필수 미충족 <span class="js-hs-must">{{ hs.must_open }}</span></div>
+      <div class="hb-cost">예상 비용 <b class="js-hs-cc">{{ '{:,}'.format(hs.cost_company + hs.cost_self) }}</b>원
+        {% if emp.client and emp.client.housing_limit %}<br><span class="text-muted">고객사 주택 한도 월 {{ '{:,}'.format(emp.client.housing_limit) }}원</span>{% endif %}
+        {% if emp.client and emp.client.cost_policy %}<br><span class="text-muted" title="{{ emp.client.cost_policy }}">비용 정책: {{ emp.client.cost_policy|truncate(40) }}</span>{% endif %}
+      </div>
+    </div>
+
+    {# 항목 목록 #}
+    <div class="hb-list">
+      {% for r in emp.housing_reqs|sort(attribute='must', reverse=true) %}
+      <div class="hr-row hst-{{ r.status }} {{ 'needs-memo' if r.status == 'no' and not r.memo }}" data-url="{{ url_for('reloc.housing_update', rid=r.id) }}">
+        <div class="hr-cat"><i class="bi {{ r.category_icon }}"></i><span>{{ r.category_label }}</span></div>
+        <div class="hr-body">
+          <div class="hr-line1">
+            <button type="button" class="hr-must {{ 'on' if r.must }}" data-must="{{ '0' if r.must else '1' }}" title="눌러서 필수/희망 바꾸기">{{ '필수' if r.must else '희망' }}</button>
+            <input class="hr-f hr-content" data-f="content" value="{{ r.content }}" aria-label="요구사항">
+          </div>
+          <div class="hr-line2">
+            <input class="hr-f hr-memo" data-f="memo" value="{{ r.memo or '' }}" placeholder="{{ '불가 사유와 대안을 적어 주세요' if r.status == 'no' else '확인 내용·메모' }}">
+            <span class="hr-costbox"><input class="hr-f hr-cost" data-f="cost" value="{{ '{:,}'.format(r.cost) if r.cost else '' }}" placeholder="비용" inputmode="numeric">원</span>
+          </div>
+          <div class="hr-who js-who">{% if r.checked_at %}{{ r.checker.name if r.checker else '' }} {{ r.checked_at.strftime('%m-%d %H:%M') }} 확인{% endif %}</div>
+        </div>
+        <div class="hr-status" role="group" aria-label="상태">
+          <button type="button" data-status="pending" class="{{ 'on' if r.status == 'pending' }}"><i class="bi bi-circle"></i> 확인 전</button>
+          <button type="button" data-status="ok" class="{{ 'on' if r.status == 'ok' }}"><i class="bi bi-check-lg"></i> 충족</button>
+          <button type="button" data-status="no" class="{{ 'on' if r.status == 'no' }}"><i class="bi bi-x-lg"></i> 불가</button>
+        </div>
+        <button type="button" class="hr-del" title="삭제"><i class="bi bi-trash"></i></button>
+      </div>
+      {% else %}<div class="empty js-hb-empty">아직 요구사항이 없습니다. 아래에서 자주 쓰는 항목을 누르거나 직접 입력하세요.</div>{% endfor %}
+    </div>
+
+    {# 추가 #}
+    <form method="post" action="{{ url_for('reloc.housing_add', emp_id=emp.id) }}" class="hb-add">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="next" value="{{ request.full_path }}">
+      <div class="hb-add-t"><i class="bi bi-plus-circle"></i> 요구사항 추가 <span class="text-muted fw-normal">— 자주 쓰는 항목을 눌러 고르거나 직접 입력한 뒤 '추가'</span></div>
+      <div class="hb-presets">
+        {% for k, (lbl, ic) in HOUSING_CATEGORIES.items() if presets.get(k) %}
+        <div class="hb-pgroup"><span class="hb-plbl"><i class="bi {{ ic }}"></i> {{ lbl }}</span>
+          {% for name in presets[k] %}
+          <label class="hb-pchip {{ 'had' if name in have }}"><input type="checkbox" name="preset" value="{{ name }}" {{ 'disabled' if name in have }}><span>{{ name }}{% if name in have %} ✓{% endif %}</span></label>
+          {% endfor %}
+        </div>
+        {% endfor %}
+      </div>
+      <div class="hb-direct">
+        <select name="category" class="form-select form-select-sm">{% for k, (lbl, ic) in HOUSING_CATEGORIES.items() %}<option value="{{ k }}" {{ 'selected' if k == 'other' }}>{{ lbl }}</option>{% endfor %}</select>
+        <input name="content" class="form-control form-control-sm" placeholder="직접 입력 (예: 욕조 있는 집, 2층 이상)">
+        <input name="cost" class="form-control form-control-sm hb-costin" placeholder="비용(원, 선택)" inputmode="numeric">
+        <select name="must" class="form-select form-select-sm"><option value="1">필수</option><option value="0">희망</option></select>
+        <button class="btn btn-sm btn-primary"><i class="bi bi-plus-lg"></i> 추가</button>
+      </div>
+    </form>
+  </div>
+</section>

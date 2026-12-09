@@ -279,3 +279,47 @@ def rebalance_demo_dates():
     finally:
         db.session.info.pop("skip_activity_log", None)
     return True
+
+
+HOUSING_SAMPLE = {
+    "EMP006": [("facility", "주차 1대", True, "ok", "지하 주차장 1대 배정 확인", None, "company"),
+               ("appliance", "건조기", False, "pending", None, 600000, "company"),
+               ("interior", "암막 커튼", True, "pending", None, 150000, "company")],
+    "EMP011": [("location", "회사까지 30분 이내", True, "ok", "버스 25분", None, "company"),
+               ("interior", "도배·장판 새로", True, "no", "집주인 거절 → 도배만 회사 부담으로 진행 협의", 1200000, "company"),
+               ("furniture", "책상·의자", False, "pending", None, 250000, "self")],
+    "EMP004": [("furniture", "침대", True, "pending", None, None, "company"),
+               ("facility", "인터넷(와이파이)", True, "pending", None, 30000, "company"),
+               ("location", "반려동물 가능", True, "pending", "고양이 1마리 동반", None, "company")],
+}
+
+
+def seed_housing():
+    """자주 쓰는 집 요구사항 기본 목록 + 샘플 직원 요구사항 (한 번만)"""
+    from ..models import HOUSING_PRESETS, ActivityLog, HousingPreset, HousingReq
+
+    if ActivityLog.query.filter_by(entity_type="system", action="housing_seed").first():
+        return False
+    db.session.info["skip_activity_log"] = True
+    try:
+        if not HousingPreset.query.first():
+            n = 0
+            for cat, names in HOUSING_PRESETS.items():
+                for name in names:
+                    n += 1
+                    db.session.add(HousingPreset(category=cat, content=name, order_no=n))
+        emps = {e.emp_no: e for e in Employee.query.filter(Employee.emp_no.in_(list(HOUSING_SAMPLE))).all()}
+        for no, items in HOUSING_SAMPLE.items():
+            e = emps.get(no)
+            if not e or HousingReq.query.filter_by(employee_id=e.id).first():
+                continue
+            for cat, content, must, status, memo, cost, payer in items:
+                db.session.add(HousingReq(employee_id=e.id, category=cat, content=content, must=must, status=status,
+                                          memo=memo, cost=cost, payer=payer,
+                                          checked_at=datetime.now() if status != "pending" else None))
+        db.session.add(ActivityLog(entity_type="system", action="housing_seed", source="system",
+                                   description="집 요구사항 기본 목록·샘플 입력"))
+        db.session.commit()
+    finally:
+        db.session.info.pop("skip_activity_log", None)
+    return True
