@@ -71,6 +71,24 @@ def create_app(config_class=DevelopmentConfig):
         static_folder=str(BASE_DIR / "static"),
     )
     app.config.from_object(config_class)
+    _static_versions = {}
+
+    @app.url_defaults
+    def _static_version(endpoint, values):
+        """CSS·JS 링크에 파일 내용 해시를 붙여 배포 후 브라우저가 옛 파일을 쓰지 않게 한다 (?v=…)"""
+        fn = values.get("filename") if endpoint == "static" else None
+        if not fn or "v" in values or not fn.endswith((".css", ".js")):
+            return
+        if fn not in _static_versions:
+            import hashlib
+
+            try:
+                with open(os.path.join(app.static_folder, fn), "rb") as f:
+                    _static_versions[fn] = hashlib.md5(f.read()).hexdigest()[:8]
+            except OSError:
+                _static_versions[fn] = None
+        if _static_versions[fn]:
+            values["v"] = _static_versions[fn]
     if app.config["SQLALCHEMY_DATABASE_URI"].startswith("sqlite"):
         app.config.setdefault("SQLALCHEMY_ENGINE_OPTIONS", {"connect_args": {"timeout": 15, "check_same_thread": False}})
     else:
