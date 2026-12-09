@@ -689,3 +689,15 @@ def test_housing_requirements_board(app, client):
     client.post("/reloc/housing/presets", data={"action": "delete", "id": pid})
     with app.app_context():
         assert HousingPreset.query.get(pid) is None
+
+
+def test_first_person_on_housing_page_has_requirements(app, client):
+    from app.models import Employee
+
+    login(client, "admin", "manager1")
+    with app.app_context():
+        first = Employee.query.filter_by(is_active=True, direction="inbound").order_by(Employee.name_ko).first()
+        assert first.housing_reqs, "집 계약 화면 첫 번째 사람에게 요구사항 예시가 있어야 함"
+        fid = first.id
+    html = client.get(f"/reloc/package/{fid}?t=HOUSING").get_data(as_text=True)
+    assert html.count('class="hr-row') >= 5

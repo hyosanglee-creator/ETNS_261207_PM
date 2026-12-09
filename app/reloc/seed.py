@@ -293,6 +293,40 @@ HOUSING_SAMPLE = {
                ("location", "반려동물 가능", True, "pending", "고양이 1마리 동반", None, "company")],
 }
 
+# 집 계약 화면에서 맨 처음 보이는 사람(이름순 첫 번째)에게도 예시를 넣는다 (v2, 운영 DB 에 한 번)
+HOUSING_SAMPLE_V2 = {
+    "EMP012": [("furniture", "침대", True, "ok", "퀸 사이즈 침대 포함 매물로 확정", None, "company"),
+               ("appliance", "세탁기", True, "ok", "드럼세탁기 옵션 포함", None, "company"),
+               ("appliance", "에어컨", True, "pending", None, 450000, "company"),
+               ("interior", "암막 커튼", False, "pending", "야간 근무로 낮에 잠", 150000, "company"),
+               ("interior", "도배·장판 새로", True, "no", "집주인 거절 → 입주 전 청소로 대체 협의 중", 900000, "company"),
+               ("location", "회사까지 30분 이내", True, "ok", "통근버스 20분", None, "company")],
+}
+
+
+def seed_housing_v2():
+    """HOUSING_SAMPLE_V2 를 요구사항이 아직 없는 직원에게만 한 번 넣는다"""
+    from ..models import ActivityLog, HousingReq
+
+    if ActivityLog.query.filter_by(entity_type="system", action="housing_seed2").first():
+        return False
+    db.session.info["skip_activity_log"] = True
+    try:
+        for no, items in HOUSING_SAMPLE_V2.items():
+            e = Employee.query.filter_by(emp_no=no).first()
+            if not e or HousingReq.query.filter_by(employee_id=e.id).first():
+                continue
+            for cat, content, must, status, memo, cost, payer in items:
+                db.session.add(HousingReq(employee_id=e.id, category=cat, content=content, must=must, status=status,
+                                          memo=memo, cost=cost, payer=payer,
+                                          checked_at=datetime.now() if status != "pending" else None))
+        db.session.add(ActivityLog(entity_type="system", action="housing_seed2", source="system",
+                                   description="집 요구사항 샘플 추가 (집 계약 첫 번째 직원)"))
+        db.session.commit()
+    finally:
+        db.session.info.pop("skip_activity_log", None)
+    return True
+
 
 def seed_housing():
     """자주 쓰는 집 요구사항 기본 목록 + 샘플 직원 요구사항 (한 번만)"""
