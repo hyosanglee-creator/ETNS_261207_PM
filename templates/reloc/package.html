@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% from 'reloc/_macros.html' import dday_pill with context %}
+{% from 'reloc/_macros.html' import dday_pill, person_options with context %}
 {% block page_title %}② 안내 묶음 · {{ emp.name_ko }}{% endblock %}
 {% block content %}
 <div class="page-head">
@@ -10,7 +10,7 @@
 
 <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
   <select class="form-select form-select-sm" style="width:auto" onchange="location.href=this.value">
-    {% for e in people %}<option value="{{ url_for('reloc.package', emp_id=e.id, t=tpl.code) }}" {{ 'selected' if e.id == emp.id }}>{{ e.name_ko }}</option>{% endfor %}
+    {{ person_options(people, emp.id, tpl.code) }}
   </select>
   {% for t in tpls %}<a class="tpl-card py-1 {{ 'on' if t.code == tpl.code }}" href="{{ url_for('reloc.package', emp_id=emp.id, t=t.code) }}"><i class="bi {{ t.icon }}"></i> {{ t.title }}</a>{% endfor %}
 </div>

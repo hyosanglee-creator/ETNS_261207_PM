@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% from 'reloc/_macros.html' import person_options with context %}
 {% block page_title %}② 안내 묶음{% endblock %}
 {% block content %}
 <div class="page-head">
@@ -13,7 +14,7 @@
     <div class="row g-2 align-items-end">
       <div class="col-md-4"><label class="form-label small">사람</label>
         <select class="form-select" id="pkgEmp" required>
-          {% for e in people %}<option value="{{ e.id }}">{{ e.name_ko }} · {{ e.client.name if e.client else '-' }} · {{ e.visa_type }}</option>{% endfor %}
+          {{ person_options(people) }}
         </select></div>
       <div class="col-md-8"><label class="form-label small">상황</label>
         <div class="tpl-grid">

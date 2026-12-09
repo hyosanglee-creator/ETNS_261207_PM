@@ -59,15 +59,30 @@
     <option value="">모든 고객사</option>
     {% for c in clients %}<option value="{{ c.id }}" {{ 'selected' if client_id == c.id }}>{{ c.name }}</option>{% endfor %}
   </select>
-  <input name="q" value="{{ q }}" class="form-control form-control-sm" style="width:180px" placeholder="이름·사번 검색">
-  {% if flt or q or client_id %}<a class="small" href="{{ url_for('reloc.index', scope=scope) }}">필터 지우기</a>{% endif %}
+  <input name="q" value="{{ q }}" id="boardSearch" class="form-control form-control-sm" style="width:200px" placeholder="이름·사번·국적 검색  ( / )" autocomplete="off">
+  <input type="hidden" name="ph" value="{{ ph }}">
+  {% if flt or q or client_id or ph %}<a class="small" href="{{ url_for('reloc.index', scope=scope) }}">필터 지우기</a>{% endif %}
   <div class="ms-auto small text-muted d-flex gap-3">
     <span><span class="dot green"></span> 여유</span><span><span class="dot orange"></span> 30일 이내</span>
     <span><span class="dot red"></span> 7일 이내</span><span><span class="dot late"></span> 지연</span><span><span class="dot gray"></span> 완료</span>
   </div>
 </form>
 
-<div class="board-wrap">
+<div class="board-tools no-print">
+  <div class="ph-chips">
+    <a href="{{ url_for('reloc.index', scope=scope, f=flt, client=client_id or '', q=q) }}" class="{{ 'on' if not ph }}">모든 단계 <b>{{ phase_counts.values()|sum }}</b></a>
+    {% for code, label, _ in phases %}
+    <a href="{{ url_for('reloc.index', scope=scope, f=flt, client=client_id or '', q=q, ph=('' if ph == code else code)) }}" class="{{ 'on' if ph == code }} {{ 'zero' if not phase_counts.get(code) }}">{{ label }} <b>{{ phase_counts.get(code, 0) }}</b></a>
+    {% endfor %}
+  </div>
+  <div class="ms-auto d-flex align-items-center gap-2">
+    <span class="small text-muted"><b class="text-dark js-shown">{{ rows|length }}</b>명 표시 / 전체 {{ total_people }}명</span>
+    <button type="button" class="btn btn-sm btn-light js-bands-all" title="묶음 모두 펼치기·접기"><i class="bi bi-arrows-collapse"></i></button>
+    <button type="button" class="btn btn-sm btn-light js-dense" title="촘촘히 보기"><i class="bi bi-list"></i> 촘촘히</button>
+  </div>
+</div>
+
+<div class="board-wrap" data-many="{{ 1 if total_people > 15 else 0 }}">
   <div class="brow head">
     <div>사람 · 고객사 <span class="fw-normal">(가장 급한 사람이 위)</span></div>
     <div class="h-phase">단계 (입국 전 → 출국)</div>
@@ -80,9 +95,14 @@
     </div>
     <div class="text-end">다음 기한</div>
   </div>
-  {% for r in rows %}
+  {% for bk, blabel, bhint in bands if grouped[bk] %}
+  <div class="band-h band-{{ bk }}" data-band-toggle="{{ bk }}" role="button" tabindex="0" aria-expanded="true">
+    <i class="bi bi-chevron-down band-caret"></i><span class="band-dot"></span><b>{{ blabel }}</b><span class="band-n js-band-n">{{ grouped[bk]|length }}</span>
+    <span class="band-hint">{{ bhint }}</span>
+  </div>
+  {% for r in grouped[bk] %}
   {% set e = r.emp %}
-  <div class="brow {{ 'sel' if selected == e.id }}" data-open-emp="{{ e.id }}" tabindex="0">
+  <div class="brow band-{{ bk }} {{ 'sel' if selected == e.id }}" data-open-emp="{{ e.id }}" data-band="{{ bk }}" tabindex="0" data-search="{{ (e.name_ko ~ ' ' ~ (e.name_en or '') ~ ' ' ~ e.emp_no ~ ' ' ~ (e.nationality or '') ~ ' ' ~ (e.client.name if e.client else ''))|lower }}">
     <div class="min-w-0">
       <div class="bname text-truncate">{{ e.name_ko }} {% if r.flags.overdue %}<i class="bi bi-exclamation-circle-fill text-danger small"></i>{% endif %}
         <small class="text-truncate">{{ e.client.name if e.client else '고객사 없음' }} · {{ e.visa_type }} · {{ e.nationality }}</small></div>
@@ -106,11 +126,13 @@
       {% else %}<span class="pill c-gray">열린 기한 없음</span>{% endif %}
     </div>
   </div>
+  {% endfor %}
   {% else %}
   <div class="empty"><i class="bi bi-check2-circle fs-3 d-block mb-1"></i>조건에 맞는 사람이 없습니다.</div>
   {% endfor %}
+  <div class="empty js-noresult d-none">검색과 맞는 사람이 없습니다.</div>
 </div>
-<p class="small text-muted mt-2">줄을 누르면 오른쪽 패널에서 유의사항 · 현재 단계 체크리스트 · 기준일을 바로 처리할 수 있습니다. 단계의 일을 모두 마치면 다음 단계가 자동으로 열립니다.</p>
+<p class="small text-muted mt-2">사람은 <b>다음 기한이 급한 순</b>으로 묶여 있습니다. 줄을 누르면 오른쪽 패널에서 유의사항 · 현재 단계 체크리스트 · 기준일을 바로 처리할 수 있습니다. 단계의 일을 모두 마치면 다음 단계가 자동으로 열립니다.</p>
 
 <div class="offcanvas offcanvas-end rpanel" tabindex="-1" id="relocPanel" data-url="{{ url_for('reloc.panel', emp_id=0) }}">
   <div id="relocPanelBody" class="h-100 d-flex flex-column"><div class="p-4 text-center text-muted small">불러오는 중…</div></div>

@@ -11,3 +11,13 @@
 {% set ns = namespace(past=true) %}
 <div class="phasebar">{% for code in RELOC_PHASE_CODES %}{% if code == cur %}{% set ns.past = false %}<span class="cur"></span>{% else %}<span class="{{ 'past' if ns.past }}"></span>{% endif %}{% endfor %}</div>
 {%- endmacro %}
+
+
+{# 사람 선택: 고객사별로 묶어서 (30명 이상이어도 찾기 쉽게). value_fn: 'id' 또는 'pkg' #}
+{% macro person_options(people, selected_id=None, tcode=None) -%}
+{% for cname, grp in people|groupby('client.name', default='고객사 없음') %}
+<optgroup label="{{ cname }} ({{ grp|length }})">
+  {% for e in grp %}<option value="{{ url_for('reloc.package', emp_id=e.id, t=tcode) if tcode else e.id }}" {{ 'selected' if e.id == selected_id }}>{{ e.name_ko }} · {{ e.emp_no }} · {{ e.visa_type }}</option>{% endfor %}
+</optgroup>
+{% endfor %}
+{%- endmacro %}

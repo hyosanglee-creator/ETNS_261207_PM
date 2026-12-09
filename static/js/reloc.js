@@ -58,3 +58,85 @@ document.addEventListener("click", async (e) => {
   try { await navigator.clipboard.writeText(text); } catch { const t = document.createElement("textarea"); t.value = text; document.body.append(t); t.select(); document.execCommand("copy"); t.remove(); }
   const old = b.innerHTML; b.innerHTML = '<i class="bi bi-check2"></i> 복사됨'; setTimeout(() => (b.innerHTML = old), 1500);
 });
+
+// ---------- 대시보드: 급한 정도 묶음 접기 · 즉시 검색 · 촘촘히 보기 (30명 이상 대비) ----------
+(function () {
+  const wrap = document.querySelector(".board-wrap");
+  if (!wrap) return;
+  const KEY = "reloc.bands.closed", DKEY = "reloc.dense";
+  const many = wrap.dataset.many === "1";
+  let closed;
+  try { closed = JSON.parse(localStorage.getItem(KEY) || "null"); } catch (e) { closed = null; }
+  if (!Array.isArray(closed)) closed = many ? ["later", "none"] : [];  // 사람이 많으면 '여유·기한 없음'은 처음에 접어 둔다
+  const search = document.getElementById("boardSearch");
+
+  function apply() {
+    const q = (search?.value || "").trim().toLowerCase();
+    let shown = 0;
+    wrap.querySelectorAll(".band-h").forEach((h) => {
+      const b = h.dataset.bandToggle;
+      const isClosed = !q && closed.includes(b);  // 검색 중에는 모두 펼쳐서 찾는다
+      h.classList.toggle("closed", isClosed);
+      h.setAttribute("aria-expanded", String(!isClosed));
+      let n = 0;
+      wrap.querySelectorAll(`.brow[data-band="${b}"]`).forEach((r) => {
+        const hit = !q || r.dataset.search.includes(q);
+        if (hit) n++;
+        r.classList.toggle("d-none", !hit || isClosed);
+      });
+      h.querySelector(".js-band-n").textContent = n;
+      h.classList.toggle("d-none", n === 0);
+      shown += n;
+    });
+    document.querySelectorAll(".js-shown").forEach((el) => (el.textContent = shown));
+    wrap.querySelector(".js-noresult")?.classList.toggle("d-none", shown > 0 || !q);
+  }
+  wrap.querySelectorAll(".band-h").forEach((h) => {
+    const toggle = () => {
+      const b = h.dataset.bandToggle;
+      closed = closed.includes(b) ? closed.filter((x) => x !== b) : closed.concat(b);
+      localStorage.setItem(KEY, JSON.stringify(closed));
+      apply();
+    };
+    h.addEventListener("click", toggle);
+    h.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } });
+  });
+  document.querySelector(".js-bands-all")?.addEventListener("click", () => {
+    const all = [...wrap.querySelectorAll(".band-h")].map((h) => h.dataset.bandToggle);
+    closed = closed.length ? [] : all;
+    localStorage.setItem(KEY, JSON.stringify(closed));
+    apply();
+  });
+  // 즉시 검색 + '/' 키로 검색칸
+  search?.addEventListener("input", apply);
+  search?.addEventListener("keydown", (e) => { if (e.key === "Escape") { search.value = ""; apply(); } });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "/" && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || "")) { e.preventDefault(); search?.focus(); }
+  });
+  // 촘촘히 보기
+  const dense = document.querySelector(".js-dense");
+  const setDense = (on) => { wrap.classList.toggle("dense", on); dense?.classList.toggle("active", on); localStorage.setItem(DKEY, on ? "1" : "0"); };
+  setDense(localStorage.getItem(DKEY) === "1" || (localStorage.getItem(DKEY) === null && many));
+  dense?.addEventListener("click", () => setDense(!wrap.classList.contains("dense")));
+  // 선택된 사람이 접힌 묶음에 있으면 펼친다
+  const sel = wrap.querySelector(".brow.sel");
+  if (sel && closed.includes(sel.dataset.band)) closed = closed.filter((x) => x !== sel.dataset.band);
+  apply();
+})();
+
+// ---------- 목록 즉시 검색 (기록 카드 등): data-filter-target 안의 [data-search] ----------
+document.querySelectorAll("[data-filter-target]").forEach((inp) => {
+  const box = document.querySelector(inp.dataset.filterTarget);
+  if (!box) return;
+  const run = () => {
+    const q = inp.value.trim().toLowerCase();
+    box.querySelectorAll("[data-search]").forEach((el) => el.classList.toggle("d-none", !!q && !el.dataset.search.includes(q)));
+    box.querySelectorAll("[data-group]").forEach((g) => {
+      const n = g.querySelectorAll("[data-search]:not(.d-none)").length;
+      g.classList.toggle("d-none", n === 0);
+      const c = g.querySelector(".js-gn"); if (c) c.textContent = n;
+    });
+  };
+  inp.addEventListener("input", run);
+  inp.form?.addEventListener("submit", (e) => { e.preventDefault(); run(); });
+});

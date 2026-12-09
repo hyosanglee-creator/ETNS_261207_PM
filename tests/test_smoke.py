@@ -701,3 +701,16 @@ def test_first_person_on_housing_page_has_requirements(app, client):
         fid = first.id
     html = client.get(f"/reloc/package/{fid}?t=HOUSING").get_data(as_text=True)
     assert html.count('class="hr-row') >= 5
+
+
+def test_dashboard_bands_phase_filter_and_grouped_people(app, client):
+    login(client, "admin", "manager1")
+    html = client.get("/reloc/?scope=all").get_data(as_text=True)
+    assert 'class="band-h band-late"' in html and 'id="boardSearch"' in html and 'class="ph-chips"' in html
+    assert html.index("band-h band-late") < html.index("band-h band-soon")  # 급한 묶음이 위
+    only = client.get("/reloc/?scope=all&ph=EXIT").get_data(as_text=True)
+    assert only.count('data-open-emp=') < html.count('data-open-emp=')
+    cards = client.get("/reloc/cards").get_data(as_text=True)
+    assert 'class="cgroup"' in cards and "data-filter-target" in cards
+    pk = client.get("/reloc/packages").get_data(as_text=True)
+    assert "<optgroup" in pk

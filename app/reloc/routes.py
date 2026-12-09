@@ -63,12 +63,28 @@ def index():
     if engine.generate_alerts(alerts):
         pass
     db.session.commit()
+    total_people = len(rows)
     flt = request.args.get("f", "")
     if flt in ("today", "week", "overdue", "confirm"):
         rows = [r for r in rows if r["flags"][flt]]
     q = (request.args.get("q") or "").strip()
     if q:
         rows = [r for r in rows if q.lower() in f"{r['emp'].name_ko} {r['emp'].name_en or ''} {r['emp'].emp_no}".lower()]
+    # 단계 필터 (숫자는 단계 필터 전 기준)
+    phase_counts = {code: 0 for code, _, _ in RELOC_PHASES}
+    for r in rows:
+        phase_counts[r["phase"]] = phase_counts.get(r["phase"], 0) + 1
+    ph = request.args.get("ph", "")
+    if ph in phase_counts:
+        rows = [r for r in rows if r["phase"] == ph]
+    # 급한 정도별 묶음: 다음 기한 기준
+    bands = [("late", "지연", "기한이 지났는데 처리 안 됨"), ("soon", "7일 이내", "이번 주 안에 처리"),
+             ("month", "30일 이내", "이번 달 안에 준비"), ("later", "여유", "30일 넘게 남음"), ("none", "기한 없음", "열린 기한이 없거나 기준일 미입력")]
+    grouped = {k: [] for k, _, _ in bands}
+    for r in rows:
+        dl = r["next"].days_left if r["next"] else None
+        k = "none" if dl is None else "late" if dl < 0 else "soon" if dl <= 7 else "month" if dl <= 30 else "later"
+        grouped[k].append(r)
     pending_docs = [p for p in PackageSend.query.filter_by(status="sent").all() if p.doc_counts.get("pending")]
     today = date.today()
     axis = {"start": today - timedelta(days=30), "end": today + timedelta(days=180)}
@@ -83,7 +99,8 @@ def index():
         "reloc/index.html", rows=rows, summary=summary, alerts=alerts, today_text=engine.today_text(alerts), flt=flt,
         scope=scope, mine=mine, clients=Client.query.filter_by(is_active=True).order_by(Client.name).all(),
         client_id=client_id, q=q, axis=axis, months=months, pending_docs=pending_docs,
-        selected=request.args.get("emp", type=int), phases=RELOC_PHASES)
+        selected=request.args.get("emp", type=int), phases=RELOC_PHASES, bands=bands, grouped=grouped,
+        total_people=total_people, phase_counts=phase_counts, ph=ph)
 
 
 def _panel(emp, msg=None):
@@ -458,7 +475,14 @@ def cards():
             s[n.note_type] += 1
         s["last"] = max(filter(None, [s["last"], n.noted_on]))
     clients = Client.query.filter_by(is_active=True).order_by(Client.name).all()
-    return render_template("reloc/cards.html", emps=emps, stats=stats, clients=clients, q=q)
+    rows, _, _ = engine.board(emps)  # 가장 급한 사람이 앞
+    nxt = {r["emp"].id: r["next"] for r in rows}
+    groups = {}
+    for r in rows:
+        e = r["emp"]
+        groups.setdefault(e.client.name if e.client else "고객사 없음", []).append(e)
+    groups = sorted(groups.items(), key=lambda kv: (kv[0] == "고객사 없음", kv[0]))
+    return render_template("reloc/cards.html", emps=emps, stats=stats, clients=clients, q=q, groups=groups, nxt=nxt)
 
 
 @bp.route("/person/<int:emp_id>")
