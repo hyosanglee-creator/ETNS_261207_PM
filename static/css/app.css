@@ -978,3 +978,30 @@ body { background: #fff; }
 .cgroup-h .n { background: var(--brand-ink); color: #fff; border-radius: 1rem; font-size: .72rem; padding: 0 .5rem; }
 .pcard .pnext { display: flex; align-items: center; gap: .35rem; font-size: .76rem; color: var(--muted); margin-top: .35rem; }
 .pcard.band-late { border-left: 4px solid var(--late); } .pcard.band-soon { border-left: 4px solid var(--bad); } .pcard.band-month { border-left: 4px solid var(--warn); }
+
+/* ---------- v3.4: 오른쪽 패널 가독성 (글자 키움) ---------- */
+.rpanel { --bs-offcanvas-width: min(600px, 100vw); font-size: .95rem; }
+.rpanel .rp-name { font-size: 1.5rem; }
+.rpanel .rp-name .fw-normal, .rpanel .rp-name span { font-size: 1.05rem; }
+.rpanel .rp-meta { font-size: .9rem; line-height: 1.55; }
+.rpanel .steps { gap: 6px; margin-bottom: 1.1rem; }
+.rpanel .steps button { font-size: .92rem; padding: .6rem .3rem; border-radius: .6rem; }
+.rpanel .pin-box .ph { font-size: .95rem; }
+.rpanel .pin-box ul { font-size: .98rem; line-height: 1.6; }
+.rpanel .sec-t { font-size: 1.05rem; margin: 1.3rem 0 .7rem; }
+.rpanel .dl-item { padding: .9rem 1rem; margin-bottom: .7rem; }
+.rpanel .dl-title { font-size: 1.12rem; letter-spacing: -.01em; margin-bottom: .15rem; }
+.rpanel .dl-item .small { font-size: .93rem; }
+.rpanel .dl-basis { font-size: .86rem; margin-top: .3rem; line-height: 1.5; }
+.rpanel .dl-item .pill { font-size: .92rem; padding: .22rem .7rem; }
+.rpanel .st-chip { font-size: .85rem; padding: .18rem .55rem; border-radius: .45rem; }
+.rpanel .st-chip.confirmed { font-weight: 800; }
+.rpanel .st-chip.done { background: var(--ok-soft); border-color: #bfe3c7; color: var(--ok); font-weight: 800; }
+.rpanel .dl-actions { gap: .45rem; margin-top: .75rem; }
+.rpanel .dl-actions .btn { font-size: .9rem; padding: .38rem .8rem; border-radius: .5rem; }
+.rpanel details .small, .rpanel .mini-note { font-size: .92rem; }
+.rpanel details .small.fw-bold { font-size: .95rem; }
+.rpanel label, .rpanel .form-label { font-size: .88rem; }
+.rpanel .form-control, .rpanel .form-select { font-size: .95rem; }
+.rpanel .rp-msg { font-size: .93rem; }
+.rpanel .btn-sm { font-size: .88rem; }
