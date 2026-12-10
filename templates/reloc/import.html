@@ -1,8 +1,8 @@
 {% extends 'base.html' %}
 {% block page_title %}엑셀 가져오기{% endblock %}
 {% block content %}
-<div class="page-head"><div><div class="eyebrow">Excel import</div><h1>기준일 엑셀 가져오기</h1>
-  <div class="sub">엑셀 내보내기 파일(첫 시트)을 양식으로 쓰세요. 사번으로 기존 직원을 찾아 기준일만 갱신합니다. 형식 오류·중복은 반영하지 않습니다.</div></div>
+<div class="page-head"><div><div class="eyebrow">Excel import</div><h1>엑셀 가져오기</h1>
+  <div class="sub">엑셀 내보내기 파일(첫 시트)을 양식으로 쓰세요. 처음 보는 사번이면 신규 임직원으로, 처음 보는 고객사면 새 고객사로 등록하고 기존 사번은 기준일만 갱신합니다. 형식 오류·중복은 반영하지 않습니다.</div></div>
   <a class="btn btn-sm btn-outline-dark ms-auto" href="{{ url_for('reloc.export_xlsx') }}"><i class="bi bi-download"></i> 양식(현재 데이터) 받기</a></div>
 <form method="post" enctype="multipart/form-data" class="box mb-3">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -10,14 +10,16 @@
 </form>
 {% if errors %}<div class="alert alert-warning small"><b>반영하지 않을 행 {{ errors|length }}건</b><ul class="mb-0">{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul></div>{% endif %}
 {% if items %}
+<div class="d-flex gap-2 mb-2 small"><span class="pill c-green">신규 임직원 {{ n_new }}명</span>{% if new_clients %}<span class="pill c-orange">새 고객사 {{ new_clients|length }}곳 · {{ new_clients|join(", ") }}</span>{% endif %}{% if n_upd %}<span class="pill c-gray">기준일 갱신 {{ n_upd }}명</span>{% endif %}{% if errors %}<span class="pill c-red">제외 {{ errors|length }}행</span>{% endif %}</div>
 <div class="board-wrap mb-3">
   {% for i in items %}
   <div class="brow" style="grid-template-columns: 60px 1fr 2.5fr 100px; cursor: default">
     <div class="small text-muted">{{ i.line }}행</div>
-    <div class="bname">{{ i.emp.name_ko if i.emp else i.emp_no or '-' }}<small>{{ i.emp_no }}</small></div>
-    <div class="small">{% for f, ch in i.changes.items() %}<span class="me-2">{{ labels[f] }}: <s class="text-muted">{{ ch[0]|d }}</s> → <b>{{ ch[1]|d }}</b></span>{% else %}{% if not i.errors %}<span class="text-muted">변경 없음</span>{% endif %}{% endfor %}
+    <div class="bname">{{ i.emp.name_ko if i.emp else (i.data.name_ko if i.new else i.emp_no or '-') }}<small>{{ i.emp_no or '사번 자동' }}{% if i.client %} · {{ i.client }}{% endif %}</small></div>
+    <div class="small">{% if i.new and not i.errors %}<span class="me-2">{{ i.data.nationality }} · {{ i.data.visa_type }}</span>{% for f in labels if i.data[f] is defined and i.data[f] is not string %}<span class="me-2 text-muted">{{ labels[f] }} <b class="text-body">{{ i.data[f]|d }}</b></span>{% endfor %}{% if i.client_new %}<span class="pill c-orange">새 고객사</span>{% endif %}{% endif %}
+    {% for f, ch in i.changes.items() %}<span class="me-2">{{ labels[f] }}: <s class="text-muted">{{ ch[0]|d }}</s> → <b>{{ ch[1]|d }}</b></span>{% else %}{% if not i.errors and not i.new %}<span class="text-muted">변경 없음</span>{% endif %}{% endfor %}
       {% for e in i.errors %}<span class="text-danger">{{ e }}</span> {% endfor %}</div>
-    <div class="text-end">{% if i.errors %}<span class="pill c-red">제외</span>{% elif i.changes %}<span class="pill c-green">반영</span>{% else %}<span class="pill c-gray">그대로</span>{% endif %}</div>
+    <div class="text-end">{% if i.errors %}<span class="pill c-red">제외</span>{% elif i.new %}<span class="pill c-green">신규 등록</span>{% elif i.changes %}<span class="pill c-green">반영</span>{% else %}<span class="pill c-gray">그대로</span>{% endif %}</div>
   </div>
   {% endfor %}
 </div>

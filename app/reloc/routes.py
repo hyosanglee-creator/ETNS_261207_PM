@@ -625,12 +625,16 @@ def handover(emp_id=None):
 
 
 # ===================================================================== 엑셀 가져오기·내보내기
-XL_COLUMNS = [("emp_no", "사번"), ("name_ko", "이름"), ("client", "고객사"), ("reloc_phase", "단계"),
+XL_COLUMNS = [("emp_no", "사번"), ("name_ko", "이름"), ("client", "고객사"), ("name_en", "영문 이름"),
+              ("nationality", "국적"), ("visa_type", "비자"), ("hire_date", "입사일"), ("reloc_phase", "단계"),
               ("ccvi_issue_date", "사증발급인정서 발급일"), ("visa_issue_date", "사증 발급일"),
               ("planned_entry_date", "입국 예정일"), ("entry_date", "입국일"), ("move_date", "이사일"),
               ("lease_end", "임대차 만료일"), ("visa_expiry", "체류 만료일"), ("passport_expiry", "여권 만료일"),
               ("resignation_date", "퇴사일"), ("planned_departure_date", "출국 예정일")]
 XL_DATE_FIELDS = {f for f, _ in XL_COLUMNS} & BASE_FIELD_NAMES
+XL_NEW_DATES = XL_DATE_FIELDS | {"hire_date"}  # 신규 등록 때 받는 날짜
+XL_NEW_TEXT = ("name_ko", "name_en", "nationality", "visa_type")
+XL_NEW_REQUIRED = {"name_ko": "이름", "nationality": "국적", "visa_type": "비자", "visa_expiry": "체류 만료일"}
 
 
 @bp.route("/export.xlsx")
@@ -704,48 +708,79 @@ def _read_rows(file):
     return rows
 
 
+def _as_date(v):
+    if isinstance(v, datetime):
+        return v.date()
+    if isinstance(v, date):
+        return v
+    return parse_date(str(v))
+
+
 def _validate(rows):
-    """형식 오류·중복 검사. 기존 직원(사번 기준)의 기준일만 갱신한다."""
+    """형식 오류·중복 검사.
+
+    - 등록된 사번: 기준일만 갱신
+    - 등록되지 않은 사번(또는 빈 사번)에 이름이 있으면: 신규 임직원으로 등록, 처음 보는 고객사도 함께 등록
+    """
     if not rows:
-        return [], ["빈 파일입니다."]
+        return [], ["빈 파일입니다."], []
     label_to_field = {lbl: f for f, lbl in XL_COLUMNS} | {f: f for f, _ in XL_COLUMNS}
     header = [label_to_field.get(str(h).strip()) for h in rows[0]]
     if "emp_no" not in header:
-        return [], ["첫 줄에 '사번' 열이 있어야 합니다. 내보내기 파일을 양식으로 쓰세요."]
+        return [], ["첫 줄에 '사번' 열이 있어야 합니다. 내보내기 파일을 양식으로 쓰세요."], []
     out, errors, seen = [], [], set()
     emps = {e.emp_no: e for e in Employee.query.all()}
+    known_clients = {c.name for c in Client.query.all()}
+    new_clients = []
     for n, r in enumerate(rows[1:], start=2):
         rec = {h: r[i] for i, h in enumerate(header) if h and i < len(r)}
         no = str(rec.get("emp_no") or "").strip()
+        name = str(rec.get("name_ko") or "").strip()
         if not no and not any(str(v).strip() for v in r):
             continue
-        item = {"line": n, "emp_no": no, "emp": emps.get(no), "changes": {}, "errors": []}
-        if not no:
-            item["errors"].append("사번이 비어 있음")
-        elif no in seen:
+        item = {"line": n, "emp_no": no, "emp": emps.get(no), "changes": {}, "errors": [], "new": False,
+                "data": {}, "client": str(rec.get("client") or "").strip(), "client_new": False}
+        if no and no in seen:
             item["errors"].append("파일 안에서 사번이 중복됨")
-        elif no not in emps:
-            item["errors"].append("등록되지 않은 사번 (먼저 조직원으로 등록)")
-        seen.add(no)
-        for f in XL_DATE_FIELDS:
-            if f not in rec:
-                continue
-            v = rec[f]
+        elif not item["emp"]:
+            if name:
+                item["new"] = True
+            else:
+                item["errors"].append("등록되지 않은 사번 (이름을 적으면 신규 등록)")
+        if no:
+            seen.add(no)
+        for f in (XL_NEW_DATES if item["new"] else XL_DATE_FIELDS):
+            v = rec.get(f)
             if v in ("", None):
                 continue
             try:
-                d = v.date() if isinstance(v, datetime) else (v if isinstance(v, date) else parse_date(str(v)))
+                d = _as_date(v)
             except ValueError:
                 d = None
             if not d:
                 item["errors"].append(f"{dict(XL_COLUMNS)[f]} 날짜 형식 오류: {v}")
                 continue
-            if item["emp"] and getattr(item["emp"], f) != d:
+            if item["new"]:
+                item["data"][f] = d
+            elif item["emp"] and getattr(item["emp"], f) != d:
                 item["changes"][f] = (getattr(item["emp"], f), d)
+        if item["new"]:
+            for f in XL_NEW_TEXT:
+                v = str(rec.get(f) or "").strip()
+                if v:
+                    item["data"][f] = v
+            for f, label in XL_NEW_REQUIRED.items():
+                if not item["data"].get(f):
+                    item["errors"].append(f"신규 등록에 {label} 필요")
+            c = item["client"]
+            if c and c not in known_clients:
+                item["client_new"] = True
+                if not item["errors"] and c not in new_clients:
+                    new_clients.append(c)
         if item["errors"]:
             errors.append(f"{n}행: " + ", ".join(item["errors"]))
         out.append(item)
-    return out, errors
+    return out, errors, new_clients
 
 
 @bp.route("/import", methods=["GET", "POST"])
@@ -753,11 +788,37 @@ def _validate(rows):
 def import_xlsx():
     import json
 
-    items, errors = [], []
+    from ..listeners import log_activity
+    from ..services import create_employee, next_emp_no
+
+    items, errors, new_clients = [], [], []
     if request.method == "POST" and request.form.get("step") == "apply":
         payload = json.loads(request.form.get("payload") or "[]")
-        n = 0
+        clients = {c.name: c for c in Client.query.all()}
+        n = made_e = made_c = 0
         for row in payload:
+            if row.get("new"):
+                cname = (row.get("client") or "").strip()
+                cid = None
+                if cname:
+                    c = clients.get(cname)
+                    if not c:
+                        c = Client(name=cname)
+                        db.session.add(c)
+                        db.session.flush()
+                        clients[cname] = c
+                        made_c += 1
+                    cid = c.id
+                data = {k: (parse_date(v) if k in XL_NEW_DATES else v) for k, v in row["data"].items() if v}
+                data["emp_no"] = row.get("emp_no") or next_emp_no()
+                if Employee.query.filter_by(emp_no=data["emp_no"]).first():
+                    continue
+                data.setdefault("hire_date", data.get("entry_date") or data.get("planned_entry_date") or date.today())
+                data.update(client_id=cid, manager_id=current_user.id, direction="inbound")
+                create_employee(data)
+                db.session.flush()
+                made_e += 1
+                continue
             e = Employee.query.filter_by(emp_no=row["emp_no"]).first()
             if not e:
                 continue
@@ -765,8 +826,17 @@ def import_xlsx():
                 if f in XL_DATE_FIELDS:
                     setattr(e, f, parse_date(v))
             n += 1
+        parts = []
+        if made_e:
+            parts.append(f"신규 임직원 {made_e}명")
+        if made_c:
+            parts.append(f"새 고객사 {made_c}곳")
+        if n:
+            parts.append(f"기준일 갱신 {n}명")
+        if made_e or made_c:
+            log_activity("import", "엑셀 가져오기: " + " · ".join(parts))
         db.session.commit()
-        flash(f"{n}명의 기준일을 반영했습니다. 기한을 다시 계산했습니다.", "success")
+        flash(f"{' · '.join(parts) or '변경 없음'} 반영했습니다. 기한을 자동으로 계산했습니다.", "success")
         return redirect(url_for("reloc.index"))
     payload = []
     if request.method == "POST":
@@ -775,10 +845,18 @@ def import_xlsx():
             errors = ["파일을 고르세요."]
         else:
             try:
-                items, errors = _validate(_read_rows(f))
+                items, errors, new_clients = _validate(_read_rows(f))
             except Exception as e:  # noqa: BLE001
                 errors = [f"파일을 읽지 못했습니다: {e}"]
-        payload = [{"emp_no": i["emp_no"], "changes": {k: v[1].isoformat() for k, v in i["changes"].items()}}
-                   for i in items if not i["errors"] and i["changes"]]
-    return render_template("reloc/import.html", items=items, errors=errors, payload=payload,
-                           labels=dict(XL_COLUMNS))
+        for i in items:
+            if i["errors"]:
+                continue
+            if i["new"]:
+                payload.append({"new": 1, "emp_no": i["emp_no"], "client": i["client"],
+                                "data": {k: (v.isoformat() if isinstance(v, date) else v) for k, v in i["data"].items()}})
+            elif i["changes"]:
+                payload.append({"emp_no": i["emp_no"],
+                                "changes": {k: v[1].isoformat() for k, v in i["changes"].items()}})
+    n_new = sum(1 for p in payload if p.get("new"))
+    return render_template("reloc/import.html", items=items, errors=errors, payload=payload, new_clients=new_clients,
+                           n_new=n_new, n_upd=len(payload) - n_new, labels=dict(XL_COLUMNS))

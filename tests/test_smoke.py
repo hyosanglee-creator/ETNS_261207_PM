@@ -597,10 +597,10 @@ def test_reloc_excel_roundtrip(app, client):
     assert wb.sheetnames == ["기준일", "기한", "기록 카드"]
     ws = wb.active
     no = ws.cell(row=2, column=1).value
-    ws.cell(row=2, column=12).value = "2031-01-31"  # 여권 만료일
+    ws.cell(row=2, column=16).value = "2031-01-31"  # 여권 만료일
     ws.append(["EMP999"])  # 없는 사번
     ws.append([no])  # 중복
-    ws.cell(row=3, column=6).value = "날짜아님"
+    ws.cell(row=3, column=10).value = "날짜아님"
     buf = io.BytesIO()
     wb.save(buf)
     html = client.post("/reloc/import", data={"file": (io.BytesIO(buf.getvalue()), "t.xlsx")},
@@ -614,6 +614,34 @@ def test_reloc_excel_roundtrip(app, client):
         assert Employee.query.filter_by(emp_no=no).first().passport_expiry == date(2031, 1, 31)
     r = client.post("/reloc/import", data={"file": (io.BytesIO(b"a,b\n1,2"), "x.csv")}, content_type="multipart/form-data")
     assert "사번" in r.get_data(as_text=True)
+
+
+def test_reloc_excel_import_new_people(app, client):
+    import html as h
+
+    from openpyxl import Workbook
+
+    from app.models import Client
+
+    login(client)
+    wb = Workbook()
+    ws = wb.active
+    ws.append(["사번", "이름", "고객사", "영문 이름", "국적", "비자", "입사일", "입국 예정일", "체류 만료일"])
+    ws.append(["", "새사람", "새고객사", "New Person", "베트남", "E-7", "2026-12-01", "2027-01-05", "2029-12-31"])
+    ws.append(["", "누락", "새고객사", "", "", "", "", "", ""])
+    buf = io.BytesIO()
+    wb.save(buf)
+    html = client.post("/reloc/import", data={"file": (io.BytesIO(buf.getvalue()), "n.xlsx")},
+                       content_type="multipart/form-data").get_data(as_text=True)
+    assert "신규 등록" in html and "새 고객사" in html and "신규 등록에 국적 필요" in html
+    m = re.search(r'name="payload" value="([^"]*)"', html)
+    r = client.post("/reloc/import", data={"step": "apply", "payload": h.unescape(m.group(1))}, follow_redirects=True)
+    assert "신규 임직원 1명" in r.get_data(as_text=True)
+    with app.app_context():
+        e = Employee.query.filter_by(name_ko="새사람").one()
+        assert e.client.name == "새고객사" and e.planned_entry_date == date(2027, 1, 5)
+        assert Client.query.filter_by(name="새고객사").count() == 1
+        assert User.query.filter_by(employee_id=e.id).count() == 1
 
 
 def test_reloc_client_card_feeds_deadlines(app, client):
